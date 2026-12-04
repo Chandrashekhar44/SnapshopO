@@ -390,6 +390,7 @@ export const getCurrentUser = asynchandler(async(req,res)=>{
   email: currUser.email,
   address: currUser.address,
   category: currUser.category,
+  profileImage:currUser.profileImage
 };
 
    if(responseData){
