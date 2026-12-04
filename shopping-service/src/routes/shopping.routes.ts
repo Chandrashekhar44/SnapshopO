@@ -29,7 +29,7 @@ router.get("/completedOrders",completedOrders)
 router.get("/seedListings",seedListings);
 router.post(
   "/uploadProfileImage",
-  upload.single("image"),
+  upload.single("profile_picture"),
   uploadProfileImage
 );
 
