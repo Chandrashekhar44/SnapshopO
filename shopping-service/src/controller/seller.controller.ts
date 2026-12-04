@@ -65,6 +65,7 @@ import { Request, Response } from "express";
 import { supabase } from "../configure/database.configure ";
 import crypto from "crypto";
 import axios from "axios";
+import { tryCatch } from "bullmq";
 
 export const uploadProfileImage = async (req: Request, res: Response) => {
   try {
@@ -163,7 +164,44 @@ export const uploadImage = async (req: Request, res: Response) => {
     });
   }
 };
+export const deleteProduct = async (req: Request, res: Response) => {
+  const userId = req.user;
 
+  try {
+    const productId = Number(req.params.productId);
+    if (!Number.isInteger(productId)) {
+      return res.status(400).json({ message: "Invalid product id" });
+    }
+
+    const seller = await prisma.seller.findUnique({
+      where: { userId: userId.id },
+    });
+
+    if (!seller) {
+      return res.status(404).json({ message: "Seller not found" });
+    }
+
+    const product = await prisma.product.findFirst({
+      where: { id: productId, sellerId: seller.id },
+    });
+
+    if (!product) {
+      return res.status(404).json({ message: "Product not found or unauthorized" });
+    }
+
+    await prisma.product.delete({ where: { id: product.id } });
+
+    return res.status(200).json({ message: "Product deleted successfully" });
+  } catch (error: any) {
+    if (error?.code === "P2003") {
+      return res.status(409).json({
+        message: "This product has orders, so it can't be deleted.",
+      });
+    }
+    console.error("Delete product error:", error);
+    return res.status(500).json({ message: "Internal server error" });
+  }
+};
 export const seedListings = async(req : Request,res:Response)=>{
 
   const userId = req.user;

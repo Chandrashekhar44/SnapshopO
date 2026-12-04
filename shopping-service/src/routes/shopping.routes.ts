@@ -1,7 +1,7 @@
 import { authMiddleware } from "../middleware/shopping.middleware";
 import { Router } from "express";
 import { cancelOrder, confirmOrder, getProduct, listOrders, placeOrder, search, searchProduct } from "../controller/order.controller";
-import { createProduct, seedListings, uploadImage, uploadProfileImage } from "../controller/seller.controller";
+import { createProduct, deleteProduct, seedListings, uploadImage, uploadProfileImage } from "../controller/seller.controller";
 import { upload } from "../configure/multer.configure";
 import { saveDeviceToken } from "../controller/deviceToken.controller";
 import { completedOrders, fulfillOrders, getSellerDashboardStats } from "../controller/dashboard.controller";
@@ -32,5 +32,6 @@ router.post(
   upload.single("profile_picture"),
   uploadProfileImage
 );
+router.delete("/product/:productId", deleteProduct);
 
 export default router;
