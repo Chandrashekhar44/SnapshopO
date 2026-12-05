@@ -5,6 +5,7 @@ import { createProduct, deleteProduct, seedListings, uploadImage, uploadProfileI
 import { upload } from "../configure/multer.configure";
 import { saveDeviceToken } from "../controller/deviceToken.controller";
 import { completedOrders, fulfillOrders, getSellerDashboardStats } from "../controller/dashboard.controller";
+import { getBuyerOrders } from "../controller/buyer.controller";
 
 const router = Router();
 router.use(authMiddleware)
@@ -33,5 +34,6 @@ router.post(
   uploadProfileImage
 );
 router.delete("/product/:productId", deleteProduct);
+router.get("/buyer-stats",getBuyerOrders);
 
 export default router;
