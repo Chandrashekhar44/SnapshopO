@@ -1,7 +1,7 @@
-// src/socket/socket.ts
 
 import { Server } from "socket.io";
 import { socketAuth, AuthenticatedSocket } from "./socketAuth.js";
+import { client } from "../redis.js";
 
 let io: Server;
 
@@ -16,41 +16,55 @@ export const initSocket = (server: any) => {
   io.use(socketAuth);
 
   io.on("connection", async (rawSocket) => {
-    const socket =
-      rawSocket as AuthenticatedSocket;
-
+    const socket = rawSocket as AuthenticatedSocket;
     const userId = socket.user.id;
 
     const room = `user_${userId}`;
+    const redisKey = `user:${userId}:connections`;
 
-    socket.join(room);
+    try {
+      await socket.join(room);
 
-    console.log(
-      `User ${userId} connected: ${socket.id}`
-    );
+      await client.sadd(redisKey, socket.id);
 
-    console.log(
-      `User ${userId} joined room ${room}`
-    );
+      console.log("USER CONNECTED", {
+        userId,
+        socketId: socket.id,
+        room,
+      });
 
-    console.log(
-      "Rooms:",
-      Array.from(socket.rooms)
-    );
+    } catch (error) {
+      console.error("Socket connection setup failed:", error);
+      socket.disconnect(true);
+      return;
+    }
 
-    socket.on("disconnect", () => {
-      console.log(
-        `User ${userId} disconnected: ${socket.id}`
-      );
+    socket.on("disconnect", async () => {
+      try {
+        await client.srem(redisKey, socket.id);
+
+        const remainingConnections = await client.scard(redisKey);
+
+        if (remainingConnections === 0) {
+          await client.del(redisKey);
+        }
+
+        console.log("USER DISCONNECTED", {
+          userId,
+          socketId: socket.id,
+          remainingConnections,
+        });
+
+      } catch (error) {
+        console.error("Socket disconnect cleanup failed:", error);
+      }
     });
   });
 };
 
 export const getIO = () => {
   if (!io) {
-    throw new Error(
-      "Socket is not initialized"
-    );
+    throw new Error("Socket is not initialized");
   }
 
   return io;
