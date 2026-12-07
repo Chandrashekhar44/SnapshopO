@@ -702,7 +702,7 @@ export const updateOrderStatus = asynchandler(async (req, res) => {
     data: { status },
   });
 
-  await client.del(`orders:${seller.id}:first`);
+  await client.del(`seller:stats:v2:${seller.id}`);
 
   return res
     .status(200)
