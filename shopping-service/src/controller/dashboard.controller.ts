@@ -21,16 +21,15 @@ export const getSellerDashboardStats = async (
       });
     }
 
-    const cacheKey = `seller:stats:v2:${seller.id}`;
+    // const cacheKey = `seller:stats:v2:${seller.id}`;
 
-    const cachedStats = await client.get(cacheKey);
+    // const cachedStats = await client.get(cacheKey);
 
-    if (cachedStats) {
-      console.log("Returning dashboard stats from Redis");
-      return res.status(200).json(JSON.parse(cachedStats));
-    }
+    // if (cachedStats) {
+    //   console.log("Returning dashboard stats from Redis");
+    //   return res.status(200).json(JSON.parse(cachedStats));
+    // }
 
-    console.log("Fetching dashboard stats from DB");
 
     const activeOrders = await prisma.order.findMany({
       where: {
@@ -105,12 +104,12 @@ export const getSellerDashboardStats = async (
       completedOrders
     };
 
-    await client.set(
-      cacheKey,
-      JSON.stringify(stats),
-      "EX",
-      300
-    );
+    // await client.set(
+    //   cacheKey,
+    //   JSON.stringify(stats),
+    //   "EX",
+    //   300
+    // );
 
     return res.status(200).json(stats);
 
