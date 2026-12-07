@@ -468,9 +468,7 @@ export const placeOrder = asynchandler(async (req, res) => {
 
   const userId = req.user.id;
 
-  // -----------------------------
-  // 1. Validate input
-  // -----------------------------
+ 
 
   if (!productId || !quantity || quantity <= 0) {
     throw new ApiError(
@@ -479,9 +477,6 @@ export const placeOrder = asynchandler(async (req, res) => {
     );
   }
 
-  // -----------------------------
-  // 2. Find buyer
-  // -----------------------------
 
   const buyer = await prisma.buyer.findUnique({
     where: {
@@ -493,9 +488,7 @@ export const placeOrder = asynchandler(async (req, res) => {
     throw new ApiError(404, "Buyer not found");
   }
 
-  // -----------------------------
-  // 3. Find product + seller
-  // -----------------------------
+  
 
   const product = await prisma.product.findUnique({
     where: {
@@ -516,9 +509,7 @@ export const placeOrder = asynchandler(async (req, res) => {
     throw new ApiError(404, "Product not found");
   }
 
-  // -----------------------------
-  // 4. Get seller from product
-  // -----------------------------
+ 
 
   const seller = product.Seller;
 
@@ -529,9 +520,7 @@ export const placeOrder = asynchandler(async (req, res) => {
     );
   }
 
-  // -----------------------------
-  // 5. Create order
-  // -----------------------------
+
 
   const order = await prisma.order.create({
     data: {
@@ -543,9 +532,7 @@ export const placeOrder = asynchandler(async (req, res) => {
     },
   });
 
-  // -----------------------------
-  // 6. Add order to queue
-  // -----------------------------
+
 
  const job = await orderQueue.add(
   "processOrder",
@@ -563,21 +550,11 @@ export const placeOrder = asynchandler(async (req, res) => {
   }
 );
 
-  // -----------------------------
-  // 7. Log
-  // -----------------------------
+ 
 
-  console.log("🔥🔥 ORDER JOB ADDED:", {
-    jobId: job.id,
-    orderId: order.id,
-    productId: product.id,
-    buyerId: buyer.id,
-    sellerId: seller.id,
-  });
+  
 
-  // -----------------------------
-  // 8. Response
-  // -----------------------------
+ 
 
   return res.status(201).json({
     success: true,
@@ -723,5 +700,59 @@ export const cancelOrder = asynchandler(async (req, res) => {
 
   return res.status(200).json(
     new ApiResponse(200, deletedOrder, "Order cancelled successfully")
+  );
+});
+
+export const updateOrderStatus = asynchandler(async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+  const userId = req.user?.id;
+
+  const orderId = Number(id);
+
+  if (!orderId || isNaN(orderId)) {
+    throw new ApiError(400, "Invalid Order ID");
+  }
+
+  if (!["COMPLETED", "CANCELLED"].includes(status)) {
+    throw new ApiError(400, "Status must be COMPLETED or CANCELLED");
+  }
+
+  const seller = await prisma.seller.findUnique({
+    where: { userId },
+  });
+
+  if (!seller) {
+    throw new ApiError(404, "Seller profile not found");
+  }
+
+  const order = await prisma.order.findFirst({
+    where: {
+      id: orderId,
+      sellerId: seller.id,
+    },
+  });
+
+  if (!order) {
+    throw new ApiError(404, "Order not found");
+  }
+
+  if (order.status === "COMPLETED" || order.status === "CANCELLED") {
+    throw new ApiError(400, "Order is already finished");
+  }
+
+  const updatedOrder = await prisma.order.update({
+    where: { id: orderId },
+    data: { status },
+  });
+
+  await client.del(`orders:${userId}:first`);
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      updatedOrder,
+      `Order marked as ${status.toLowerCase()}`
+    )
   );
 });
