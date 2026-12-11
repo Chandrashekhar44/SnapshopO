@@ -6,7 +6,11 @@ const redis_1 = require("../redis");
 exports.notificationQueue = new bullmq_1.Queue("notificationQueue", {
     connection: redis_1.queueConnection,
     defaultJobOptions: {
-        attempts: 1,
+        attempts: 5,
+        backoff: {
+            type: "exponential",
+            delay: 2000,
+        },
         removeOnComplete: {
             age: 3600,
         },

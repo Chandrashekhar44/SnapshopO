@@ -13,6 +13,12 @@ export const getUserThreads = async (
   try {
     const userId = Number(req.params.sellerId);
 
+    if (!req.user || req.user.id !== userId) {
+      return res.status(403).json({
+        message: "Forbidden",
+      });
+    }
+
     const conversations =
       await prisma.conversation.findMany({
         where: {
@@ -145,6 +151,15 @@ export const findOrCreateConversation =
         });
       }
 
+      if (
+        !req.user ||
+        (req.user.id !== user1Id && req.user.id !== user2Id)
+      ) {
+        return res.status(403).json({
+          message: "Forbidden",
+        });
+      }
+
       const existingConversations =
         await prisma.conversation.findMany({
           where: {
@@ -242,6 +257,29 @@ export const getConversationMessages =
       const userId = Number(
         req.user?.id
       );
+
+      if (!Number.isInteger(conversationId) || !Number.isInteger(userId)) {
+        return res.status(400).json({
+          message: "Invalid conversation ID",
+        });
+      }
+
+      const membership = await prisma.conversationMember.findUnique({
+        where: {
+          conversationId_userId: {
+            conversationId,
+            userId,
+          },
+        },
+        select: { id: true },
+      });
+
+      if (!membership) {
+        return res.status(403).json({
+          message: "Forbidden",
+        });
+      }
+
       console.log("M",userId)
       console.log(
   "Marked seen:",

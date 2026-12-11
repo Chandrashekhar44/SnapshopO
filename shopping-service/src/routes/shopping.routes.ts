@@ -14,7 +14,7 @@ router.get("/buy/product-search",search);
 router.post("/place-order",placeOrder);
 router.patch("/confirm-order/:id",confirmOrder);
 router.get("/my-orders",listOrders);
-router.post("cancel-order",cancelOrder);
+router.post("/cancel-order/:orderId", cancelOrder);
 router.post("/sell/adding-product",createProduct)
 router.post(
   "/uploadImage",

@@ -9,6 +9,7 @@ export const negotiationHandler = (
   socket.on(
     "join_order_room",
     ({ orderId }) => {
+      if (!orderId) return;
 
       socket.join(
         `order:${orderId}`
@@ -32,6 +33,7 @@ export const negotiationHandler = (
   socket.on(
     "send_bid_message",
     (data) => {
+      if (!data?.orderId || !data?.text) return;
 
       const {
         orderId,
@@ -56,6 +58,7 @@ export const negotiationHandler = (
   socket.on(
     "select_seller",
     ({ sellerId, orderId }) => {
+      if (!sellerId || !orderId) return;
 
       io.to(
         `user:${sellerId}`
@@ -82,6 +85,27 @@ export const negotiationHandler = (
 
 import { prisma } from "../prisma/client";
 
+async function isConversationMember(
+  conversationId: number,
+  userId: number
+): Promise<boolean> {
+  if (!Number.isInteger(conversationId) || !Number.isInteger(userId)) {
+    return false;
+  }
+
+  const membership = await prisma.conversationMember.findUnique({
+    where: {
+      conversationId_userId: {
+        conversationId,
+        userId,
+      },
+    },
+    select: { id: true },
+  });
+
+  return Boolean(membership);
+}
+
 export const directChatHandler = (
   io: Server,
   socket: Socket
@@ -89,14 +113,24 @@ export const directChatHandler = (
 
   socket.on(
     "join_conversation",
-    ({ conversationId }) => {
+    async ({ conversationId }) => {
+      const convId = Number(conversationId);
+      const userId = Number(socket.user?.id);
+
+      const allowed = await isConversationMember(convId, userId);
+      if (!allowed) {
+        socket.emit("socket_error", {
+          message: "Unauthorized conversation access",
+        });
+        return;
+      }
 
       socket.join(
-        `conversation:${conversationId}`
+        `conversation:${convId}`
       );
 
       console.log(
-        `${socket.user.id} joined conversation:${conversationId}`
+        `${userId} joined conversation:${convId}`
       );
     }
   );
@@ -105,30 +139,38 @@ export const directChatHandler = (
     "send_private_message",
     async (data) => {
       console.log(
-  "SOCKET RECEIVED FULL",
-  data
-);
+        "SOCKET RECEIVED FULL",
+        data
+      );
 
-      const {
-        conversationId,
-        text,
-      } = data;
+      const convId = Number(data?.conversationId);
+      const userId = Number(socket.user?.id);
+      const text = typeof data?.text === "string" ? data.text.trim() : "";
+
+      if (!text) return;
 
       try {
+        const allowed = await isConversationMember(convId, userId);
+        if (!allowed) {
+          socket.emit("socket_error", {
+            message: "Unauthorized conversation access",
+          });
+          return;
+        }
 
         const message =
           await prisma.message.create({
             data: {
-              conversationId,
-              senderId: Number(socket.user.id),
+              conversationId: convId,
+              senderId: userId,
               text,
             },
           });
-          console.log("socketwalaId",socket.user.id)
+        console.log("socketwalaId", userId);
 
         await prisma.conversation.update({
           where: {
-            id: conversationId,
+            id: convId,
           },
           data: {
             lastMessage: text,
@@ -136,7 +178,7 @@ export const directChatHandler = (
         });
 
         io.to(
-          `conversation:${conversationId}`
+          `conversation:${convId}`
         ).emit(
           "receive_private_message",
           {
@@ -148,7 +190,7 @@ export const directChatHandler = (
             seen: message.seen,
           }
         );
-        
+
 
       } catch (error) {
         console.error(

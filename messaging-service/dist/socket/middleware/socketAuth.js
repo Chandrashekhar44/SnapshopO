@@ -48,7 +48,11 @@ const socketAuth = (socket, next) => {
         if (!token) {
             return next(new Error("Access token missing"));
         }
-        const decoded = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET);
+        const secret = process.env.ACCESS_TOKEN_SECRET || process.env.JWT_SECRET;
+        if (!secret) {
+            return next(new Error("JWT secret not configured"));
+        }
+        const decoded = jsonwebtoken_1.default.verify(token, secret);
         socket.user = decoded;
         console.log("Socket authenticated:", decoded);
         next();

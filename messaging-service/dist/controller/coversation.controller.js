@@ -5,6 +5,11 @@ const client_1 = require("../prisma/client");
 const getUserThreads = async (req, res) => {
     try {
         const userId = Number(req.params.sellerId);
+        if (!req.user || req.user.id !== userId) {
+            return res.status(403).json({
+                message: "Forbidden",
+            });
+        }
         const conversations = await client_1.prisma.conversation.findMany({
             where: {
                 members: {
@@ -91,6 +96,12 @@ const findOrCreateConversation = async (req, res) => {
                 message: "user1Id and user2Id are required",
             });
         }
+        if (!req.user ||
+            (req.user.id !== user1Id && req.user.id !== user2Id)) {
+            return res.status(403).json({
+                message: "Forbidden",
+            });
+        }
         const existingConversations = await client_1.prisma.conversation.findMany({
             where: {
                 isGroup: false,
@@ -155,6 +166,25 @@ const getConversationMessages = async (req, res) => {
     try {
         const conversationId = Number(req.params.id);
         const userId = Number(req.user?.id);
+        if (!Number.isInteger(conversationId) || !Number.isInteger(userId)) {
+            return res.status(400).json({
+                message: "Invalid conversation ID",
+            });
+        }
+        const membership = await client_1.prisma.conversationMember.findUnique({
+            where: {
+                conversationId_userId: {
+                    conversationId,
+                    userId,
+                },
+            },
+            select: { id: true },
+        });
+        if (!membership) {
+            return res.status(403).json({
+                message: "Forbidden",
+            });
+        }
         console.log("M", userId);
         console.log("Marked seen:", conversationId, userId);
         await client_1.prisma.message.updateMany({

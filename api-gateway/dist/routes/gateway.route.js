@@ -1,0 +1,13 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const proxy_utils_1 = require("../utils/proxy.utils");
+const service_config_1 = require("../config/service.config");
+const socketProxy_utils_1 = require("../utils/socketProxy.utils");
+const router = (0, express_1.Router)();
+router.use("/api/auth", (0, proxy_utils_1.createServiceProxy)(service_config_1.env.AUTH_SERVICE, "/api/auth"));
+router.use("/api/products", (0, proxy_utils_1.createServiceProxy)(service_config_1.env.SHOP_SERVICE, "/api/products"));
+router.use("/api/messages", (0, proxy_utils_1.createServiceProxy)(service_config_1.env.MESSAGE_SERVICE, "/api/messages"));
+router.use("/api/notifications", (0, proxy_utils_1.createServiceProxy)(service_config_1.env.NOTIFICATION_SERVICE, "/api/notifications"));
+router.use("/socket.io", (0, socketProxy_utils_1.createSocketProxy)(service_config_1.env.MESSAGE_SERVICE));
+exports.default = router;

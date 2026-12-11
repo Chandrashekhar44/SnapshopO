@@ -5,28 +5,56 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.completedOrders = exports.fulfillOrders = exports.getSellerDashboardStats = void 0;
 const prisma_1 = __importDefault(require("../prisma"));
-const redis_1 = require("../redis");
 const ApiError_1 = __importDefault(require("../utils/ApiError"));
 const getSellerDashboardStats = async (req, res) => {
     try {
         const userId = req.user.id;
         const seller = await prisma_1.default.seller.findUnique({
-            where: {
-                userId: userId
-            }
+            where: { userId }
         });
         if (!seller) {
             return res.status(404).json({
                 message: "Seller not found"
             });
         }
-        const cacheKey = `seller:stats:${seller.id}`;
-        const cachedStats = await redis_1.client.get(cacheKey);
-        if (cachedStats) {
-            console.log("Returning dashboard stats from Redis");
-            return res.status(200).json(JSON.parse(cachedStats));
-        }
-        console.log("Fetching dashboard stats from DB");
+        // const cacheKey = `seller:stats:v2:${seller.id}`;
+        // const cachedStats = await client.get(cacheKey);
+        // if (cachedStats) {
+        //   console.log("Returning dashboard stats from Redis");
+        //   return res.status(200).json(JSON.parse(cachedStats));
+        // }
+        const activeOrders = await prisma_1.default.order.findMany({
+            where: {
+                sellerId: seller.id,
+                status: {
+                    in: ["PENDING", "ACCEPTED", "PACKED", "SHIPPED"]
+                }
+            },
+            select: {
+                id: true,
+                name: true,
+                price: true,
+                quantity: true,
+                status: true,
+                createdAt: true,
+                buyerId: true,
+                requestId: true,
+                Buyer: {
+                    select: {
+                        id: true,
+                        User: {
+                            select: {
+                                username: true
+                            }
+                        }
+                    }
+                }
+            },
+            orderBy: {
+                createdAt: "desc"
+            }
+        });
+        const activeListings = activeOrders.length;
         const completedOrderData = await prisma_1.default.order.findMany({
             where: {
                 sellerId: seller.id,
@@ -44,19 +72,6 @@ const getSellerDashboardStats = async (req, res) => {
                 status: "ACCEPTED"
             }
         });
-        const activeListings = await prisma_1.default.order.count({
-            where: {
-                sellerId: seller.id,
-                status: {
-                    in: [
-                        "PENDING",
-                        "ACCEPTED",
-                        "PACKED",
-                        "SHIPPED"
-                    ]
-                }
-            }
-        });
         const completedOrders = await prisma_1.default.order.count({
             where: {
                 sellerId: seller.id,
@@ -66,10 +81,16 @@ const getSellerDashboardStats = async (req, res) => {
         const stats = {
             totalRevenue,
             activeListings,
+            activeOrders,
             newOrders,
             completedOrders
         };
-        await redis_1.client.set(cacheKey, JSON.stringify(stats), "EX", 300);
+        // await client.set(
+        //   cacheKey,
+        //   JSON.stringify(stats),
+        //   "EX",
+        //   300
+        // );
         return res.status(200).json(stats);
     }
     catch (error) {

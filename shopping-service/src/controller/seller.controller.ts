@@ -18,7 +18,7 @@ export const createProduct = asynchandler(async(req,res)=>{
     if(!productName || !price || !category ){
         throw new ApiError(400,"All fields are required");
     }
-    if(images.length == 0 ){
+    if(!Array.isArray(images) || images.length === 0){
         throw new ApiError(400,"Upload atleast one image");
     }
     
@@ -30,9 +30,9 @@ export const createProduct = asynchandler(async(req,res)=>{
     if(!user){
         throw new ApiError(404,"No user found, kindly login")
     }
-    const sellerWala = await prisma.seller.findFirst({
+    const sellerWala = await prisma.seller.findUnique({
         where:{
-            shopName:user.username
+            userId: user.id
         }
     })
 
@@ -55,7 +55,7 @@ export const createProduct = asynchandler(async(req,res)=>{
         throw new ApiError(400,"Product not created try again")
     }
 
-    addProductIndex(product);
+    await addProductIndex(product);
 
     res.status(200).json(new ApiResponse(200,product,"Successfully added product to selling list"))
 

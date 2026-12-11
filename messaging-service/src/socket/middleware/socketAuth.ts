@@ -26,10 +26,14 @@ export const socketAuth = (
       return next(new Error("Access token missing"));
     }
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET!
-    ) as JwtPayload;
+    const secret =
+      process.env.ACCESS_TOKEN_SECRET || process.env.JWT_SECRET;
+
+    if (!secret) {
+      return next(new Error("JWT secret not configured"));
+    }
+
+    const decoded = jwt.verify(token, secret) as JwtPayload;
 
     socket.user = decoded;
 

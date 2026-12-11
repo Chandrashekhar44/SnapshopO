@@ -266,16 +266,7 @@ export const markAllNotificationsAsRead = async (req, res) => {
                 message: "Unauthorized",
             });
         }
-        const sellerId = req.user.id;
-        const user = await prisma.seller.findFirst({
-            where: {
-                userId: sellerId
-            }
-        });
-        const userId = user?.id;
-        if (!userId) {
-            throw new ApiError(400, "UserId not found");
-        }
+        const userId = req.user.id;
         const result = await prisma.notification.updateMany({
             where: {
                 userId,

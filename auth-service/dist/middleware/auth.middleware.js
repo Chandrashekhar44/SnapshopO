@@ -69,6 +69,7 @@ exports.authMiddleware = (0, asyncHandler_1.default)(async (req, res, next) => {
             username: true,
             email: true,
             role: true,
+            profileImage: true
         },
     });
     if (!user) {

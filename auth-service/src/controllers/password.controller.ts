@@ -29,7 +29,7 @@ const verifyOtp = asynchandler(async (req, res) => {
     if (user.forgotOtpExpiry < new Date()) {
         throw new ApiError(400, "OTP expired");
     }
-    const isValid  =await bcrypt.compare(user.forgotOtp,otp);
+    const isValid = await bcrypt.compare(otp, user.forgotOtp);
 
     if (!isValid) {
         throw new ApiError(400, "Invalid OTP");

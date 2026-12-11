@@ -24,6 +24,7 @@ const roleAccessMiddleware = (0, asyncHandler_js_1.default)(async (req, res, nex
     if (!user) {
         throw new ApiError_js_1.default(400, "user not found");
     }
+    console.log("rems", user);
     req.user = user;
     next();
 });

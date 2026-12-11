@@ -4,9 +4,21 @@ import { negotiationHandler, directChatHandler } from "../services/message.servi
 
 
 
+const allowedOrigins = (
+  process.env.CORS_ORIGIN ||
+  process.env.FRONTEND_URL ||
+  "http://localhost:3000"
+)
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const corsOrigin =
+  allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins;
+
 export const setupSocket = (server: any) => {
   const io = new Server(server, {
-    cors: { origin: "http://localhost:3000", credentials: true },
+    cors: { origin: corsOrigin, credentials: true },
   });
 
   io.use(socketAuth);

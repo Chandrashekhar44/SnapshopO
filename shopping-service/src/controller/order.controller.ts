@@ -204,7 +204,7 @@ export const searchProduct = asynchandler(async (req, res) => {
       data: {
         buyerId,
         productName: query,
-        category: String(category),
+        category: category ? String(category) : "",
         status: "PENDING",
       },
     });
@@ -222,7 +222,7 @@ export const searchProduct = asynchandler(async (req, res) => {
         longitude,
       },
       {
-        jobId: `buyer-request-${buyerId}-${query.toLowerCase().trim()}`,
+        jobId: `buyer-request-${request.id}`,
       }
     );
 
@@ -337,9 +337,19 @@ ST_DWithin(
     });
   }
 
+  const request = await prisma.request.create({
+    data: {
+      buyerId,
+      productName: query,
+      category: category ? String(category) : "",
+      status: "PENDING",
+    },
+  });
+
   await demandQueue.add(
     "product-demand",
     {
+      requestId: request.id,
       buyerId,
       category,
       productName: query,
@@ -347,7 +357,7 @@ ST_DWithin(
       longitude,
     },
     {
-      jobId: `buyer-request-${buyerId}-${query}`,
+      jobId: `buyer-request-${request.id}`,
     }
   );
 
@@ -355,6 +365,7 @@ ST_DWithin(
 
   return res.status(200).json({
     source: "seller-demand",
+    requestId: request.id,
     message: "No nearby product found. Nearby sellers are notified.",
     products: [],
   });

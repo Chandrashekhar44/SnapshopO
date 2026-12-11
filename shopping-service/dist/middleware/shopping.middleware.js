@@ -45,7 +45,7 @@ exports.authMiddleware = (0, asyncHandler_1.default)(async (req, res, next) => {
     const token = req.cookies?.accessToken ||
         req.header("Authorization")?.replace("Bearer ", "");
     console.log("req.cookies", req.cookies);
-    console.log("req.cookies.accesstoken", req.cookies.accessToken);
+    console.log("req.cookies.accesstoken", req.cookies?.accessToken);
     if (!token) {
         throw new ApiError_1.default(401, "Access token missing");
     }

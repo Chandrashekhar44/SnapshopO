@@ -221,6 +221,7 @@ exports.getCurrentUser = (0, asyncHandler_1.default)(async (req, res) => {
         email: currUser.email,
         address: currUser.address,
         category: currUser.category,
+        profileImage: currUser.profileImage
     };
     if (responseData) {
         await redis_config_1.client.set(cachekey, JSON.stringify(responseData), "EX", 60);
