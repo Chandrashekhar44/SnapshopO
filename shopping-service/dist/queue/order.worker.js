@@ -57,6 +57,8 @@ const worker = new bullmq_1.Worker("orderQueue", async (job) => {
 }, {
     connection: redis_1.queueConnection,
     concurrency: 2,
+    drainDelay: 60,
+    stalledInterval: 300000,
 });
 worker.on("ready", () => {
     console.log("🟢 ORDER WORKER READY");

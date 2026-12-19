@@ -96,6 +96,8 @@ const worker = new Worker(
   {
     connection: queueConnection,
     concurrency: 2,
+    drainDelay: 60,
+    stalledInterval: 300000,
   }
 );
 

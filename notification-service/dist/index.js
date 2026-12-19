@@ -3,7 +3,6 @@ import http from "http";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import { initSocket } from "./socket/socket.js";
-import "./socket/emitter.js";
 import "./config/firebase.js";
 import "./workers/notification.worker.js";
 import notificationRouter from "./router/router.js";

@@ -18,11 +18,6 @@ const redisOptions = {
 
 export const client = new Redis(redisUrl, redisOptions);
 
-export const queueConnection = new Redis(redisUrl, {
-  ...redisOptions,
-  maxRetriesPerRequest: null,
-});
-
 client.on("connect", () => {
   console.log("Redis cache connection established");
 });
@@ -39,28 +34,11 @@ client.on("close", () => {
   console.log("Redis cache connection closed");
 });
 
-queueConnection.on("connect", () => {
-  console.log("Redis queue connection established");
-});
-
-queueConnection.on("ready", () => {
-  console.log("Redis queue is ready");
-});
-
-queueConnection.on("error", (error) => {
-  console.error("Redis queue error:", error);
-});
-
-queueConnection.on("close", () => {
-  console.log("Redis queue connection closed");
-});
-
 const shutdown = async () => {
   console.log("Closing Redis connections...");
 
   try {
     await client.quit();
-    await queueConnection.quit();
 
     console.log("Redis connections closed successfully");
     process.exit(0);

@@ -118,6 +118,8 @@ const notificationWorker = new Worker("notificationQueue", async (job) => {
 }, {
     connection: queueConnection,
     concurrency: 2,
+    drainDelay: 60,
+    stalledInterval: 300000,
 });
 notificationWorker.on("completed", (job) => {
     console.log("🎉 COMPLETED", {

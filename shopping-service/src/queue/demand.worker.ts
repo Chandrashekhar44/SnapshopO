@@ -114,7 +114,9 @@ if (sellerUserIds.length > 0) {
 
 {
 connection:queueConnection,
-concurrency:2
+concurrency:2,
+drainDelay:60,
+stalledInterval:300000,
 }
 
 

@@ -70,6 +70,8 @@ ${latitude}
     }
 }, {
     connection: redis_1.queueConnection,
-    concurrency: 2
+    concurrency: 2,
+    drainDelay: 60,
+    stalledInterval: 300000,
 });
 exports.default = worker;
