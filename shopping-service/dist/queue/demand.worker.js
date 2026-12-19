@@ -71,7 +71,7 @@ ${latitude}
 }, {
     connection: redis_1.queueConnection,
     concurrency: 2,
-    drainDelay: 60,
-    stalledInterval: 300000,
+    drainDelay: 120,
+    stalledInterval: 600000,
 });
 exports.default = worker;

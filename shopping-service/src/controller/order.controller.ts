@@ -539,14 +539,24 @@ export const confirmOrder = asynchandler(async (req, res) => {
   });
 
   if (buyer) {
-    await notificationQueue.add("notifyBuyer", {
-      type: acceptance === "Accepted" ? "ORDER_ACCEPTED" : "ORDER_REJECTED",
-      userId: buyer.userId,
-      message:
-        acceptance === "Accepted"
-          ? "Your order has been accepted "
-          : "Your order has been rejected",
-    });
+    const notificationType =
+      acceptance === "Accepted" ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
+
+    await notificationQueue.add(
+      "notifyBuyer",
+      {
+        type: notificationType,
+        orderId: updatedOrder.id,
+        userId: buyer.userId,
+        message:
+          acceptance === "Accepted"
+            ? "Your order has been accepted"
+            : "Your order has been rejected",
+      },
+      {
+        jobId: `order-status-${updatedOrder.id}-${acceptance.toLowerCase()}`,
+      }
+    );
   }
 
   await client.del(`orders:${seller.id}:first`);

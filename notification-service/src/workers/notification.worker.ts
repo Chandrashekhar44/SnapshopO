@@ -22,11 +22,62 @@ const notificationWorker = new Worker(
       type,
       sellerUserId,
       sellerUserIds,
+      userId: buyerUserId,
+      message,
       buyerId,
       productName,
       category,
       orderId,
     } = job.data;
+
+    /*
+    ========================================
+    BUYER ORDER STATUS NOTIFICATION
+    ========================================
+    */
+
+    if (type === "ORDER_ACCEPTED" || type === "ORDER_REJECTED") {
+      const recipientUserId = Number(buyerUserId);
+      if (!Number.isInteger(recipientUserId) || recipientUserId <= 0) {
+        throw new Error(`Invalid buyer user ID: ${buyerUserId}`);
+      }
+
+      const isAccepted = type === "ORDER_ACCEPTED";
+      const entityId = String(orderId ?? job.id);
+
+      const notification = await prisma.notification.upsert({
+        where: {
+          entityId_entityType_userId: {
+            entityId,
+            entityType: type,
+            userId: recipientUserId,
+          },
+        },
+        update: {},
+        create: {
+          userId: recipientUserId,
+          type: "ORDER",
+          title: isAccepted ? "Order Accepted" : "Order Rejected",
+          description:
+            typeof message === "string" && message.trim()
+              ? message.trim()
+              : isAccepted
+              ? "Your order has been accepted"
+              : "Your order has been rejected",
+          entityId,
+          entityType: type,
+          actionUrl: orderId ? `/orders/${orderId}` : "/orders",
+        },
+      });
+
+      try {
+        emitNotification(recipientUserId, notification);
+      } catch (error) {
+        console.log("❌ SOCKET ERROR", recipientUserId, error);
+      }
+
+      return notification;
+    }
 
     const sellersToNotify: number[] =
       Array.isArray(sellerUserIds) && sellerUserIds.length > 0
@@ -212,8 +263,8 @@ const notificationWorker = new Worker(
   {
     connection: queueConnection,
     concurrency: 2,
-    drainDelay: 60,
-    stalledInterval: 300000,
+    drainDelay: 120,
+    stalledInterval: 600000,
   }
 );
 

@@ -42,9 +42,6 @@ export const notificationRateLimiter = async (
       );
     }
 
-    const ttl = await client.ttl(key);
-
-    
     res.setHeader(
       "X-RateLimit-Limit",
       methodLimit
@@ -58,17 +55,26 @@ export const notificationRateLimiter = async (
       )
     );
 
-    res.setHeader(
-      "X-RateLimit-Reset",
-      Math.max(0, ttl)
-    );
+    if (currentCount === 1) {
+      res.setHeader(
+        "X-RateLimit-Reset",
+        WINDOW_SECONDS
+      );
+    }
 
     if (currentCount > methodLimit) {
+      const ttl = Math.max(0, await client.ttl(key));
+
+      res.setHeader(
+        "X-RateLimit-Reset",
+        ttl
+      );
+
       return res.status(429).json({
         success: false,
         message:
           "Too many notification requests. Please try again later.",
-        retryAfter: Math.max(0, ttl),
+        retryAfter: ttl,
       });
     }
 

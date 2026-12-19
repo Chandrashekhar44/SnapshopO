@@ -427,12 +427,16 @@ exports.confirmOrder = (0, asyncHandler_1.default)(async (req, res) => {
         where: { id: updatedOrder.buyerId },
     });
     if (buyer) {
+        const notificationType = acceptance === "Accepted" ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
         await notification_queue_1.notificationQueue.add("notifyBuyer", {
-            type: acceptance === "Accepted" ? "ORDER_ACCEPTED" : "ORDER_REJECTED",
+            type: notificationType,
+            orderId: updatedOrder.id,
             userId: buyer.userId,
             message: acceptance === "Accepted"
-                ? "Your order has been accepted "
+                ? "Your order has been accepted"
                 : "Your order has been rejected",
+        }, {
+            jobId: `order-status-${updatedOrder.id}-${acceptance.toLowerCase()}`,
         });
     }
     await redis_1.client.del(`orders:${seller.id}:first`);
