@@ -31,6 +31,12 @@ const getUserThreads = async (req, res) => {
                                 id: true,
                                 username: true,
                                 email: true,
+                                Seller: {
+                                    select: {
+                                        id: true,
+                                        shopName: true,
+                                    },
+                                },
                             },
                         },
                     },
@@ -63,9 +69,11 @@ const getUserThreads = async (req, res) => {
                 unread,
                 online: false,
                 distanceLabel: "Nearby",
+                sellerId: c.isGroup ? null : otherUser?.Seller?.id ?? null,
                 members: c.members.map((m) => ({
                     id: m.user.id,
                     username: m.user.username,
+                    sellerId: m.user.Seller?.id ?? null,
                 })),
                 messages: c.messages.map((m) => ({
                     id: m.id,

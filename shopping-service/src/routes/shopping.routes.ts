@@ -6,7 +6,7 @@ import { upload } from "../configure/multer.configure";
 import { saveDeviceToken } from "../controller/deviceToken.controller";
 import { completedOrders, fulfillOrders, getSellerDashboardStats } from "../controller/dashboard.controller";
 import { getBuyerOrders } from "../controller/buyer.controller";
-import { getNearbyShops, getShopById, getShopCategories } from "../controller/shop.controller";
+import { getNearbyShops, getShopById, getShopByUserId, getShopCategories } from "../controller/shop.controller";
 
 const router = Router();
 router.use(authMiddleware)
@@ -14,6 +14,7 @@ router.use(authMiddleware)
 router.get("/buy/product-search",search);
 router.get("/nearby-shops", getNearbyShops);
 router.get("/shops/categories", getShopCategories);
+router.get("/shop/by-user/:userId", getShopByUserId);
 router.get("/shop/:sellerId", getShopById);
 router.post("/place-order",placeOrder);
 router.patch("/confirm-order/:id",confirmOrder);

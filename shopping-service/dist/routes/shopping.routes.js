@@ -14,6 +14,7 @@ router.use(shopping_middleware_1.authMiddleware);
 router.get("/buy/product-search", order_controller_1.search);
 router.get("/nearby-shops", shop_controller_1.getNearbyShops);
 router.get("/shops/categories", shop_controller_1.getShopCategories);
+router.get("/shop/by-user/:userId", shop_controller_1.getShopByUserId);
 router.get("/shop/:sellerId", shop_controller_1.getShopById);
 router.post("/place-order", order_controller_1.placeOrder);
 router.patch("/confirm-order/:id", order_controller_1.confirmOrder);

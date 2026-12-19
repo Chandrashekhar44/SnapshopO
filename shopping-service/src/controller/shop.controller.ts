@@ -321,6 +321,30 @@ export const getShopCategories = asynchandler(async (_req, res) => {
     .json(new ApiResponse(200, categories, "Shop categories fetched successfully"));
 });
 
+export const getShopByUserId = asynchandler(async (req, res) => {
+  const userId = Number(req.params.userId);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    throw new ApiError(400, "Invalid user ID");
+  }
+
+  const seller = await prisma.seller.findUnique({
+    where: { userId },
+    select: {
+      id: true,
+      userId: true,
+      shopName: true,
+    },
+  });
+
+  if (!seller) {
+    throw new ApiError(404, "This user does not have a shop");
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, seller, "Shop resolved successfully"));
+});
+
 export const getShopById = asynchandler(async (req, res) => {
   const sellerId = Number(req.params.sellerId);
   if (!Number.isInteger(sellerId) || sellerId <= 0) {

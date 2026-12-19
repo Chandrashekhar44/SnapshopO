@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getShopById = exports.getShopCategories = exports.getNearbyShops = void 0;
+exports.getShopById = exports.getShopByUserId = exports.getShopCategories = exports.getNearbyShops = void 0;
 const client_1 = require("@prisma/client");
 const __1 = require("..");
 const ApiError_1 = __importDefault(require("../utils/ApiError"));
@@ -252,6 +252,26 @@ exports.getShopCategories = (0, asyncHandler_1.default)(async (_req, res) => {
     return res
         .status(200)
         .json(new ApiResponse_1.default(200, categories, "Shop categories fetched successfully"));
+});
+exports.getShopByUserId = (0, asyncHandler_1.default)(async (req, res) => {
+    const userId = Number(req.params.userId);
+    if (!Number.isInteger(userId) || userId <= 0) {
+        throw new ApiError_1.default(400, "Invalid user ID");
+    }
+    const seller = await __1.prisma.seller.findUnique({
+        where: { userId },
+        select: {
+            id: true,
+            userId: true,
+            shopName: true,
+        },
+    });
+    if (!seller) {
+        throw new ApiError_1.default(404, "This user does not have a shop");
+    }
+    return res
+        .status(200)
+        .json(new ApiResponse_1.default(200, seller, "Shop resolved successfully"));
 });
 exports.getShopById = (0, asyncHandler_1.default)(async (req, res) => {
     const sellerId = Number(req.params.sellerId);
