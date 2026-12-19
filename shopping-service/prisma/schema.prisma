@@ -127,6 +127,12 @@ model Seller {
   shopName     String
   shopAddress  String
   shopCategory String
+  bio          String?
+  phone        String?
+  whatsapp     String?
+  instagram    String?
+  openingHours String?
+  bannerImage  String?
   latitude     Float?
   longitude    Float?
   createdAt    DateTime                  @default(now())
