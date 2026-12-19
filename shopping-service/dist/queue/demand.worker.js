@@ -12,49 +12,34 @@ const worker = new bullmq_1.Worker("demandQueue", async (job) => {
         latitude,
         longitude
     });
-    const sellers = await index_1.prisma.$queryRaw `
-
-SELECT
-
-s.id,
-s."userId"
-
-FROM "Seller" s
-
-
-WHERE
-
-LOWER(s."shopCategory") = LOWER(${category})
-
-
-AND
-
-
-ST_DWithin(
-
-ST_SetSRID(
-ST_MakePoint(
-s.longitude,
-s.latitude
-),
-4326
-)::geography,
-
-
-ST_SetSRID(
-ST_MakePoint(
-${longitude},
-${latitude}
-),
-4326
-)::geography,
-
-
-5000
-
-)
-
-`;
+    const normalizedCategory = typeof category === "string" ? category.trim() : "";
+    const filterByCategory = normalizedCategory !== "" &&
+        normalizedCategory.toLowerCase() !== "all" &&
+        normalizedCategory.toLowerCase() !== "all categories";
+    const sellers = filterByCategory
+        ? await index_1.prisma.$queryRaw `
+      SELECT s.id, s."userId"
+      FROM "Seller" s
+      WHERE LOWER(s."shopCategory") = LOWER(${normalizedCategory})
+        AND s.latitude IS NOT NULL
+        AND s.longitude IS NOT NULL
+        AND ST_DWithin(
+          ST_SetSRID(ST_MakePoint(s.longitude, s.latitude), 4326)::geography,
+          ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
+          5000
+        )
+    `
+        : await index_1.prisma.$queryRaw `
+      SELECT s.id, s."userId"
+      FROM "Seller" s
+      WHERE s.latitude IS NOT NULL
+        AND s.longitude IS NOT NULL
+        AND ST_DWithin(
+          ST_SetSRID(ST_MakePoint(s.longitude, s.latitude), 4326)::geography,
+          ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
+          5000
+        )
+    `;
     const sellerUserIds = sellers.map((seller) => seller.userId);
     if (sellerUserIds.length > 0) {
         const notificationJob = await notification_queue_1.notificationQueue.add("notification", {

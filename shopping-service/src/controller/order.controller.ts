@@ -229,7 +229,10 @@ export const searchProduct = asynchandler(async (req, res) => {
     return res.status(200).json({
       source: "seller-demand",
       requestId: request.id,
-      message: "No product found. Sellers notified.",
+      radiusKm: searchRadiusKm,
+      category: category ? String(category) : "All Categories",
+      productName: query,
+      message: "No matching product found locally. Nearby sellers have been notified.",
       products: [],
     });
   }
@@ -366,7 +369,10 @@ ST_DWithin(
   return res.status(200).json({
     source: "seller-demand",
     requestId: request.id,
-    message: "No nearby product found. Nearby sellers are notified.",
+    radiusKm: searchRadiusKm,
+    category: category ? String(category) : "All Categories",
+    productName: query,
+    message: "No nearby product found. Nearby sellers have been notified.",
     products: [],
   });
 });
