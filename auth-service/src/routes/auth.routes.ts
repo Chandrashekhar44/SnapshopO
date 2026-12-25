@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  checkAvailability,
   deleteAccount,
   getMe,
   loginUser,
@@ -19,6 +20,7 @@ router.post("/register", signup);
 router.post("/logout", authMiddleware, logoutUser);
 router.post("/refresh-token", refreshTokenHandler);
 router.get("/me", authMiddleware, getMe);
+router.get("/check-availability", authMiddleware, checkAvailability);
 router.patch("/update-info", authMiddleware, updateHandler);
 router.delete("/profile-image", authMiddleware, removeProfileImage);
 router.patch("/change-password", authMiddleware, passwordChange);

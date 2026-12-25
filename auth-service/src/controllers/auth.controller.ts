@@ -420,6 +420,102 @@ export const getMe = asynchandler(async (req, res) => {
 });
 
 
+export const checkAvailability = asynchandler(async (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw new ApiError(401, "Unauthorized");
+  }
+
+  const rawUsername =
+    typeof req.query.username === "string" ? req.query.username.trim() : "";
+  const rawEmail =
+    typeof req.query.email === "string" ? req.query.email.trim().toLowerCase() : "";
+
+  if (!rawUsername && !rawEmail) {
+    throw new ApiError(400, "Provide a username or email to check");
+  }
+
+  const result: {
+    username?: { available: boolean; isCurrent: boolean; message: string };
+    email?: { available: boolean; isCurrent: boolean; message: string };
+  } = {};
+
+  if (rawUsername) {
+    if (req.user?.username && rawUsername === req.user.username) {
+      result.username = {
+        available: true,
+        isCurrent: true,
+        message: "This is your current username",
+      };
+    } else if (rawUsername.length < 3) {
+      result.username = {
+        available: false,
+        isCurrent: false,
+        message: "Username must be at least 3 characters",
+      };
+    } else {
+      const existing = await prisma.user.findFirst({
+        where: {
+          username: rawUsername,
+          NOT: { id: userId },
+        },
+        select: { id: true },
+      });
+      result.username = existing
+        ? {
+            available: false,
+            isCurrent: false,
+            message: "This username is already taken",
+          }
+        : {
+            available: true,
+            isCurrent: false,
+            message: "Username is available",
+          };
+    }
+  }
+
+  if (rawEmail) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (req.user?.email && rawEmail === req.user.email.toLowerCase()) {
+      result.email = {
+        available: true,
+        isCurrent: true,
+        message: "This is your current email",
+      };
+    } else if (!emailRegex.test(rawEmail)) {
+      result.email = {
+        available: false,
+        isCurrent: false,
+        message: "Enter a valid email address",
+      };
+    } else {
+      const existing = await prisma.user.findFirst({
+        where: {
+          email: rawEmail,
+          NOT: { id: userId },
+        },
+        select: { id: true },
+      });
+      result.email = existing
+        ? {
+            available: false,
+            isCurrent: false,
+            message: "An account with this email already exists",
+          }
+        : {
+            available: true,
+            isCurrent: false,
+            message: "Email is available",
+          };
+    }
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, result, "Availability checked"));
+});
+
 export const updateHandler = asynchandler(async (req, res) => {
   const userId = req.user?.id;
   if (!userId) {
