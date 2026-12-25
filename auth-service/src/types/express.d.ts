@@ -6,6 +6,12 @@ declare global {
         username: string;
         email: string;
         role: string;
+        profileImage?: string | null;
+        address?: string;
+        category?: string;
+        latitude?: number | null;
+        longitude?: number | null;
+        createdAt?: Date;
       };
     }
   }

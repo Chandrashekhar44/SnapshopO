@@ -421,34 +421,252 @@ export const getMe = asynchandler(async (req, res) => {
 
 
 export const updateHandler = asynchandler(async (req, res) => {
-  const { username, email, phone } = req.body;
+  const userId = req.user?.id;
+  if (!userId) {
+    throw new ApiError(401, "Unauthorized");
+  }
+
+  const { username, email, address, category, latitude, longitude } = req.body;
 
   const data: {
-  username?: string;
-  email?: string;
-  phone?: string;
-} = {};
+    username?: string;
+    email?: string;
+    address?: string;
+    category?: string;
+    latitude?: number;
+    longitude?: number;
+  } = {};
 
-  if (username) data.username = username;
-  if (email) data.email = email;
-  if (phone) data.phone = phone;
+  if (typeof username === "string") {
+    const trimmed = username.trim();
+    if (!trimmed) throw new ApiError(400, "Username cannot be empty");
+    data.username = trimmed;
+  }
+
+  if (typeof email === "string") {
+    const trimmed = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmed)) {
+      throw new ApiError(400, "Enter a valid email address");
+    }
+    data.email = trimmed;
+  }
+
+  if (typeof address === "string") {
+    const trimmed = address.trim();
+    if (!trimmed) throw new ApiError(400, "Address cannot be empty");
+    data.address = trimmed;
+  }
+
+  if (typeof category === "string") {
+    const trimmed = category.trim();
+    if (!trimmed) throw new ApiError(400, "Category cannot be empty");
+    data.category = trimmed;
+  }
+
+  if (latitude !== undefined || longitude !== undefined) {
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      throw new ApiError(400, "Invalid location coordinates");
+    }
+    data.latitude = lat;
+    data.longitude = lng;
+  }
 
   if (Object.keys(data).length === 0) {
-    return res.status(400).json({
-      success: false,
-      message: "At least one field is required",
+    throw new ApiError(400, "At least one field is required to update");
+  }
+
+  if (data.username || data.email) {
+    const orConditions: Array<{ username?: string; email?: string }> = [];
+    if (data.username) orConditions.push({ username: data.username });
+    if (data.email) orConditions.push({ email: data.email });
+
+    const conflict = await prisma.user.findFirst({
+      where: {
+        OR: orConditions,
+        NOT: { id: userId },
+      },
+      select: { username: true, email: true },
     });
+
+    if (conflict) {
+      if (data.email && conflict.email === data.email) {
+        throw new ApiError(409, "An account with this email already exists");
+      }
+      throw new ApiError(409, "This username is already taken");
+    }
+  }
+
+  const updatedUser = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.update({
+      where: { id: userId },
+      data,
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        role: true,
+        profileImage: true,
+        address: true,
+        category: true,
+        latitude: true,
+        longitude: true,
+        createdAt: true,
+      },
+    });
+
+    if (data.latitude !== undefined && data.longitude !== undefined) {
+      if (user.role === "BUYER") {
+        await tx.buyer.updateMany({
+          where: { userId },
+          data: { latitude: data.latitude, longitude: data.longitude },
+        });
+      } else if (user.role === "SELLER") {
+        await tx.seller.updateMany({
+          where: { userId },
+          data: { latitude: data.latitude, longitude: data.longitude },
+        });
+      }
+    }
+
+    return user;
+  });
+
+  await client.del(`user:${userId}`).catch(() => {});
+
+  return res.status(200).json(
+    new ApiResponse(200, updatedUser, "Profile updated successfully")
+  );
+});
+
+export const removeProfileImage = asynchandler(async (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw new ApiError(401, "Unauthorized");
   }
 
   const updatedUser = await prisma.user.update({
-    where: {
-      id: req.user?.id, 
+    where: { id: userId },
+    data: { profileImage: null },
+    select: {
+      id: true,
+      username: true,
+      email: true,
+      role: true,
+      profileImage: true,
+      address: true,
+      category: true,
+      latitude: true,
+      longitude: true,
+      createdAt: true,
     },
-    data,
   });
 
-  res.status(200).json({
-    success: true,
-    user: updatedUser,
+  await client.del(`user:${userId}`).catch(() => {});
+
+  return res.status(200).json(
+    new ApiResponse(200, updatedUser, "Profile photo removed")
+  );
+});
+
+export const deleteAccount = asynchandler(async (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw new ApiError(401, "Unauthorized");
+  }
+
+  const { password } = req.body ?? {};
+  if (!password || typeof password !== "string") {
+    throw new ApiError(400, "Password is required to delete your account");
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      Buyer: { select: { id: true } },
+      Seller: { select: { id: true } },
+    },
   });
+
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+
+  const isPasswordValid = await bcrypt.compare(password, user.password);
+  if (!isPasswordValid) {
+    throw new ApiError(400, "Incorrect password");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (user.Seller) {
+      const sellerId = user.Seller.id;
+      await tx.order.updateMany({
+        where: { sellerId },
+        data: { sellerId: null },
+      });
+      await tx.request.updateMany({
+        where: { acceptedSellerId: sellerId },
+        data: { acceptedSellerId: null },
+      });
+      await tx.product.deleteMany({ where: { sellerId } });
+      await tx.seller.delete({ where: { id: sellerId } });
+    }
+
+    if (user.Buyer) {
+      const buyerId = user.Buyer.id;
+      const buyerOrders = await tx.order.findMany({
+        where: { buyerId },
+        select: { id: true },
+      });
+      const orderIds = buyerOrders.map((o) => o.id);
+
+      const buyerRequests = await tx.request.findMany({
+        where: { buyerId },
+        select: { id: true },
+      });
+      const requestIds = buyerRequests.map((r) => r.id);
+
+      if (requestIds.length > 0) {
+        await tx.notification.deleteMany({
+          where: { requestId: { in: requestIds } },
+        });
+      }
+      if (orderIds.length > 0) {
+        await tx.conversation.deleteMany({
+          where: { orderId: { in: orderIds } },
+        });
+      }
+
+      await tx.order.deleteMany({ where: { buyerId } });
+      await tx.request.deleteMany({ where: { buyerId } });
+      await tx.buyer.delete({ where: { id: buyerId } });
+    }
+
+    await tx.notification.deleteMany({ where: { userId } });
+    await tx.message.deleteMany({ where: { senderId: userId } });
+    await tx.conversationMember.deleteMany({ where: { userId } });
+    await tx.deviceToken.deleteMany({ where: { userId } });
+    await tx.user.delete({ where: { id: userId } });
+  });
+
+  await client.del(`user:${userId}`).catch(() => {});
+  const refreshKeys = await client.keys(`refresh:${userId}:*`).catch(() => []);
+  if (refreshKeys.length > 0) {
+    await client.del(...refreshKeys).catch(() => {});
+  }
+
+  return res
+    .clearCookie("accessToken", accessCookieOptions)
+    .clearCookie("refreshToken", refreshCookieOptions)
+    .status(200)
+    .json(new ApiResponse(200, {}, "Account deleted successfully"));
 });

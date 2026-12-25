@@ -85,6 +85,14 @@ export const passwordChange = asynchandler(async (req, res) => {
     throw new ApiError(400, "Enter both current and new password");
   }
 
+  if (typeof newPassword !== "string" || newPassword.length < 8) {
+    throw new ApiError(400, "New password must be at least 8 characters");
+  }
+
+  if (currentPassword === newPassword) {
+    throw new ApiError(400, "New password must be different from your current password");
+  }
+
  
 
   const user = await prisma.user.findUnique({

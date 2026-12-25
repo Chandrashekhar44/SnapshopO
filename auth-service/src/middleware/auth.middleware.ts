@@ -46,7 +46,12 @@ export const authMiddleware = asynchandler(async (req, res, next) => {
     username: true,
     email: true,
     role: true,
-    profileImage:true
+    profileImage: true,
+    address: true,
+    category: true,
+    latitude: true,
+    longitude: true,
+    createdAt: true,
   },
 });
 
