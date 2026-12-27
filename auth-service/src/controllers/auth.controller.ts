@@ -283,7 +283,6 @@ export const signup = asynchandler(async (req, res) => {
   try {
     user = await runSignupTx(true);
   } catch (err: any) {
-    // Graceful fallback if User.phone column isn't pushed to DB yet
     if (err?.code === "P2022") {
       user = await runSignupTx(false);
     } else {
