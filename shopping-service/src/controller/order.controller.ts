@@ -39,78 +39,36 @@ export const search = asynchandler(async (req, res) => {
   if (!query || typeof query !== "string") {
     throw new ApiError(400, "Search query is required");
   }
-  console.log("backend");
 
   const pageNumber = Number(page);
   const limitNumber = Number(limit);
-
   const skip = (pageNumber - 1) * limitNumber;
 
-  const words = query
-    .toLowerCase()
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
 
   const whereCondition: any = {
     OR: words.map((word) => ({
       OR: [
-        {
-          name: {
-            contains: word,
-            mode: "insensitive",
-          },
-        },
-        {
-          category: {
-            contains: word,
-            mode: "insensitive",
-          },
-        },
-        {
-          description: {
-            contains: word,
-            mode: "insensitive",
-          },
-        },
+        { name: { contains: word, mode: "insensitive" } },
+        { category: { contains: word, mode: "insensitive" } },
+        { description: { contains: word, mode: "insensitive" } },
       ],
     })),
   };
 
   if (category) {
-    whereCondition.category = {
-      equals: category,
-      mode: "insensitive",
-    };
+    whereCondition.category = { equals: category, mode: "insensitive" };
   }
 
   if (minPrice || maxPrice) {
     whereCondition.price = {};
-
-    if (minPrice) {
-      whereCondition.price.gte = Number(minPrice);
-    }
-
-    if (maxPrice) {
-      whereCondition.price.lte = Number(maxPrice);
-    }
+    if (minPrice) whereCondition.price.gte = Number(minPrice);
+    if (maxPrice) whereCondition.price.lte = Number(maxPrice);
   }
 
-  let orderBy: any = {
-    createdAt: "desc",
-  };
-
-  if (sort === "price-low") {
-    orderBy = {
-      price: "asc",
-    };
-  }
-
-  if (sort === "price-high") {
-    orderBy = {
-      price: "desc",
-    };
-  }
+  let orderBy: any = { createdAt: "desc" };
+  if (sort === "price-low") orderBy = { price: "asc" };
+  if (sort === "price-high") orderBy = { price: "desc" };
 
   let products;
   let total;
@@ -142,53 +100,11 @@ export const search = asynchandler(async (req, res) => {
           },
         },
       }),
-
-      prisma.product.count({
-        where: whereCondition,
-      }),
+      prisma.product.count({ where: whereCondition }),
     ]);
   } catch (err: any) {
-    if (err?.code !== "P2022") throw err;
-    const fallbackWhere: any = {
-      ...whereCondition,
-      OR: words.map((word) => ({
-        OR: [
-          { name: { contains: word, mode: "insensitive" } },
-          { category: { contains: word, mode: "insensitive" } },
-        ],
-      })),
-    };
-    [products, total] = await Promise.all([
-      prisma.product.findMany({
-        where: fallbackWhere,
-        skip,
-        take: limitNumber,
-        orderBy,
-        select: {
-          id: true,
-          name: true,
-          price: true,
-          category: true,
-          images: true,
-          createdAt: true,
-          Seller: {
-            select: {
-              id: true,
-              shopName: true,
-              shopAddress: true,
-              shopCategory: true,
-              latitude: true,
-              longitude: true,
-            },
-          },
-        },
-      }),
-      prisma.product.count({ where: fallbackWhere }),
-    ]);
-  }
-
-  if (products.length === 0) {
-    throw new ApiError(404, "No products found");
+    console.error("search error:", err.code, err.meta, err.message);
+    throw err;
   }
 
   return res.status(200).json({
