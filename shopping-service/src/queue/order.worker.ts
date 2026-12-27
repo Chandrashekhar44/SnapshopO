@@ -23,7 +23,12 @@ const worker = new Worker(
     const {
       orderId,
       name,
+      quantity,
+      unitPrice,
+      totalPrice,
       buyerId,
+      buyerName,
+      buyerPhone,
       sellerId,
     } = job.data;
 
@@ -68,6 +73,11 @@ const worker = new Worker(
           sellerUserId: seller.userId,
           orderId,
           productName: name,
+          quantity: quantity ?? 1,
+          unitPrice: unitPrice ?? null,
+          totalPrice: totalPrice ?? null,
+          buyerName: buyerName ?? "A customer",
+          buyerPhone: buyerPhone ?? null,
         },
         {
           jobId: `order-${orderId}`,

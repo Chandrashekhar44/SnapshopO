@@ -199,70 +199,97 @@ export const refreshTokenHandler = asynchandler(async (req, res) => {
 });
 
 export const signup = asynchandler(async (req, res) => {
-  const { username, email, address, password, category,role,latitude,longitude} = req.body;
+  const {
+    username,
+    email,
+    address,
+    password,
+    category,
+    role,
+    latitude,
+    longitude,
+    phone,
+  } = req.body;
 
   if (!username || !email || !address || !password || !category || !role) {
     throw new ApiError(400, "All fields are required");
   }
 
-  if(latitude == null || longitude == null){
-    throw new ApiError(400,"Enable location access")
+  if (latitude == null || longitude == null) {
+    throw new ApiError(400, "Enable location access");
+  }
+
+  const trimmedPhone = typeof phone === "string" ? phone.trim() : "";
+  if (trimmedPhone && trimmedPhone.replace(/\D/g, "").length < 7) {
+    throw new ApiError(400, "Enter a valid mobile number");
   }
 
   const existedUser = await prisma.user.findFirst({
     where: {
-      OR: [{ email }, { username }]
-    }
+      OR: [{ email }, { username }],
+    },
   });
 
   if (existedUser) {
     throw new ApiError(400, "User already exists");
   }
 
-  const hashedPassword = await bcrypt.hash(password,10);
+  const hashedPassword = await bcrypt.hash(password, 10);
 
-  const user = await prisma.$transaction(async (tx) => {
-    const createdUser = await tx.user.create({
-      data: {
-        username,
-        email,
-        address,
-        password: hashedPassword,
-        category,
-        role,
-        latitude,
-        longitude,
+  const runSignupTx = async (includeUserPhone: boolean) =>
+    prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          username,
+          email,
+          address,
+          password: hashedPassword,
+          category,
+          role,
+          latitude,
+          longitude,
+          ...(includeUserPhone && trimmedPhone ? { phone: trimmedPhone } : {}),
+        },
+      });
+
+      if (role === "SELLER") {
+        await tx.seller.create({
+          data: {
+            shopName: createdUser.username,
+            shopAddress: createdUser.address,
+            latitude: createdUser.latitude,
+            longitude: createdUser.longitude,
+            shopCategory: createdUser.category,
+            userId: createdUser.id,
+            ...(trimmedPhone ? { phone: trimmedPhone } : {}),
+          },
+        });
       }
+
+      if (role === "BUYER") {
+        await tx.buyer.create({
+          data: {
+            userId: createdUser.id,
+            latitude: createdUser.latitude,
+            longitude: createdUser.longitude,
+          },
+        });
+      }
+
+      return createdUser;
     });
 
-    
-
-    if (role === "SELLER") {
-      await tx.seller.create({
-        data: {
-          shopName: createdUser.username,
-          shopAddress: createdUser.address,
-          latitude:createdUser.latitude,
-          longitude:createdUser.longitude,
-          shopCategory: createdUser.category,
-          userId: createdUser.id
-        }
-      });
+  let user;
+  try {
+    user = await runSignupTx(true);
+  } catch (err: any) {
+    // Graceful fallback if User.phone column isn't pushed to DB yet
+    if (err?.code === "P2022") {
+      user = await runSignupTx(false);
+    } else {
+      throw err;
     }
-
-    if (role === "BUYER") {
-      await tx.buyer.create({
-        data: {
-          userId: createdUser.id,
-          latitude:createdUser.latitude,
-          longitude:createdUser.longitude  
-
-        }
-      });
-    }
-
-    return createdUser;
-  });
+  }
 
   const createdUser = await prisma.user.findUnique({
     where: { id: user.id },

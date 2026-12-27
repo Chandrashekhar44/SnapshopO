@@ -31,70 +31,75 @@ export const getSellerDashboardStats = async (
     // }
 
 
-    const activeOrders = await prisma.order.findMany({
-      where: {
-        sellerId: seller.id,
-        status: {
-          in: ["PENDING", "ACCEPTED", "PACKED", "SHIPPED"]
-        }
-      },
-      select: {
-        id: true,
-        name: true,
-        price: true,
-        quantity: true,
-        status: true,
-        createdAt: true,
-        buyerId: true,
-        requestId: true,
-        Buyer: {
+    const [activeOrders, activeListings, completedOrderData, newOrders, completedOrders] =
+      await Promise.all([
+        prisma.order.findMany({
+          where: {
+            sellerId: seller.id,
+            status: {
+              in: ["PENDING", "ACCEPTED", "PACKED", "SHIPPED"],
+            },
+          },
           select: {
             id: true,
-            User: {
+            name: true,
+            price: true,
+            quantity: true,
+            status: true,
+            createdAt: true,
+            buyerId: true,
+            requestId: true,
+            Buyer: {
               select: {
-                username: true
-              }
-            }
-          }
-        }
-      },
-      orderBy: {
-        createdAt: "desc"
-      }
-    });
+                id: true,
+                User: {
+                  select: {
+                    id: true,
+                    username: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: {
+            createdAt: "desc",
+          },
+        }),
 
-    const activeListings = activeOrders.length;
+        prisma.product.count({
+          where: { sellerId: seller.id },
+        }),
 
-    const completedOrderData = await prisma.order.findMany({
-      where: {
-        sellerId: seller.id,
-        status: "COMPLETED"
-      },
-      select: {
-        price: true,
-        quantity: true
-      }
-    });
+        prisma.order.findMany({
+          where: {
+            sellerId: seller.id,
+            status: "COMPLETED",
+          },
+          select: {
+            price: true,
+            quantity: true,
+          },
+        }),
+
+        prisma.order.count({
+          where: {
+            sellerId: seller.id,
+            status: { in: ["PENDING", "ACCEPTED"] },
+          },
+        }),
+
+        prisma.order.count({
+          where: {
+            sellerId: seller.id,
+            status: "COMPLETED",
+          },
+        }),
+      ]);
 
     const totalRevenue = completedOrderData.reduce(
-      (sum, order) =>
-        sum + (order.price ?? 0) * order.quantity,
+      (sum, order) => sum + (order.price ?? 0),
       0
     );
-
-    const newOrders = await prisma.order.count({
-      where: {
-        sellerId: seller.id,
-        status: "ACCEPTED"
-      }
-    });
-
-    const completedOrders = await prisma.order.count({
-      where: {
-        sellerId: seller.id,
-        status: "COMPLETED"
-      }
-    });
 
     const stats = {
       totalRevenue,
@@ -195,7 +200,7 @@ export const completedOrders = async (req: Request, res: Response) => {
     const completed = await prisma.order.findMany({
       where: {
         sellerId: seller.id,
-        status: "COMPLETED",
+        status: { in: ["COMPLETED", "CANCELLED"] },
       },
       include: {
         Buyer: {

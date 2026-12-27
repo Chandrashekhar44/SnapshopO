@@ -67,6 +67,12 @@ export const search = asynchandler(async (req, res) => {
             mode: "insensitive",
           },
         },
+        {
+          description: {
+            contains: word,
+            mode: "insensitive",
+          },
+        },
       ],
     })),
   };
@@ -106,36 +112,80 @@ export const search = asynchandler(async (req, res) => {
     };
   }
 
-  const [products, total] = await Promise.all([
-    prisma.product.findMany({
-      where: whereCondition,
-      skip,
-      take: limitNumber,
-      orderBy,
-      select: {
-        id: true,
-        name: true,
-        price: true,
-        category: true,
-        images: true,
-        createdAt: true,
-        Seller: {
-          select: {
-            id: true,
-            shopName: true,
-            shopAddress: true,
-            shopCategory: true,
-            latitude: true,
-            longitude: true,
+  let products;
+  let total;
+
+  try {
+    [products, total] = await Promise.all([
+      prisma.product.findMany({
+        where: whereCondition,
+        skip,
+        take: limitNumber,
+        orderBy,
+        select: {
+          id: true,
+          name: true,
+          price: true,
+          category: true,
+          description: true,
+          images: true,
+          createdAt: true,
+          Seller: {
+            select: {
+              id: true,
+              shopName: true,
+              shopAddress: true,
+              shopCategory: true,
+              latitude: true,
+              longitude: true,
+            },
           },
         },
-      },
-    }),
+      }),
 
-    prisma.product.count({
-      where: whereCondition,
-    }),
-  ]);
+      prisma.product.count({
+        where: whereCondition,
+      }),
+    ]);
+  } catch (err: any) {
+    if (err?.code !== "P2022") throw err;
+    const fallbackWhere: any = {
+      ...whereCondition,
+      OR: words.map((word) => ({
+        OR: [
+          { name: { contains: word, mode: "insensitive" } },
+          { category: { contains: word, mode: "insensitive" } },
+        ],
+      })),
+    };
+    [products, total] = await Promise.all([
+      prisma.product.findMany({
+        where: fallbackWhere,
+        skip,
+        take: limitNumber,
+        orderBy,
+        select: {
+          id: true,
+          name: true,
+          price: true,
+          category: true,
+          images: true,
+          createdAt: true,
+          Seller: {
+            select: {
+              id: true,
+              shopName: true,
+              shopAddress: true,
+              shopCategory: true,
+              latitude: true,
+              longitude: true,
+            },
+          },
+        },
+      }),
+      prisma.product.count({ where: fallbackWhere }),
+    ]);
+  }
 
   if (products.length === 0) {
     throw new ApiError(404, "No products found");
@@ -407,7 +457,9 @@ export const placeOrder = asynchandler(async (req, res) => {
 
   const userId = req.user.id;
 
-  if (!productId || !quantity || quantity <= 0) {
+  const qty = Number(quantity);
+
+  if (!productId || !Number.isInteger(qty) || qty <= 0) {
     throw new ApiError(400, "Product ID and valid quantity are required");
   }
 
@@ -415,10 +467,28 @@ export const placeOrder = asynchandler(async (req, res) => {
     where: {
       userId,
     },
+    include: {
+      User: {
+        select: {
+          username: true,
+        },
+      },
+    },
   });
 
   if (!buyer) {
-    throw new ApiError(404, "Buyer not found");
+    throw new ApiError(404, "Only buyer accounts can place orders");
+  }
+
+  let buyerPhone: string | null = null;
+  try {
+    const userRow = await (prisma.user as any).findUnique({
+      where: { id: userId },
+      select: { phone: true },
+    });
+    buyerPhone = userRow?.phone ?? null;
+  } catch (err: any) {
+    if (err?.code !== "P2022") throw err;
   }
 
   const product = await prisma.product.findUnique({
@@ -446,15 +516,15 @@ export const placeOrder = asynchandler(async (req, res) => {
     throw new ApiError(404, "Seller not found for this product");
   }
 
-  
+  const totalPrice = Number(product.price) * qty;
+
   const order = await prisma.order.create({
     data: {
       buyerId: buyer.id,
       sellerId: seller.id,
-      productId: product.id,
       name: product.name,
-      quantity,
-      price: product.price * quantity,
+      quantity: qty,
+      price: totalPrice,
       status: "PENDING",
     },
   });
@@ -464,7 +534,12 @@ export const placeOrder = asynchandler(async (req, res) => {
     {
       orderId: order.id,
       name: product.name,
+      quantity: qty,
+      unitPrice: product.price,
+      totalPrice,
       buyerId: buyer.id,
+      buyerName: buyer.User?.username ?? "Customer",
+      buyerPhone,
       sellerId: seller.id,
     },
     {
@@ -475,7 +550,7 @@ export const placeOrder = asynchandler(async (req, res) => {
     }
   );
 
-  await client.del(`orders:${seller.id}:first`);
+  await client.del(`orders:${seller.id}:first`, `seller:stats:v2:${seller.id}`);
 
   return res.status(201).json({
     success: true,
@@ -692,8 +767,13 @@ export const updateOrderStatus = asynchandler(async (req, res) => {
     throw new ApiError(400, "Invalid Order ID");
   }
 
-  if (!["COMPLETED", "CANCELLED"].includes(status)) {
-    throw new ApiError(400, "Status must be COMPLETED or CANCELLED");
+  const ALLOWED_STATUSES = ["ACCEPTED", "PACKED", "SHIPPED", "COMPLETED", "CANCELLED"] as const;
+
+  if (!ALLOWED_STATUSES.includes(status)) {
+    throw new ApiError(
+      400,
+      `Status must be one of: ${ALLOWED_STATUSES.join(", ")}`
+    );
   }
 
   const seller = await prisma.seller.findUnique({
@@ -709,6 +789,13 @@ export const updateOrderStatus = asynchandler(async (req, res) => {
       id: orderId,
       sellerId: seller.id,
     },
+    include: {
+      Buyer: {
+        select: {
+          userId: true,
+        },
+      },
+    },
   });
 
   if (!order) {
@@ -719,9 +806,8 @@ export const updateOrderStatus = asynchandler(async (req, res) => {
     throw new ApiError(400, "Order is already finished");
   }
 
- 
-  if (status === "COMPLETED" && order.status !== "ACCEPTED") {
-    throw new ApiError(400, "Only accepted orders can be marked as completed");
+  if (order.status === "PENDING" && !["ACCEPTED", "CANCELLED"].includes(status)) {
+    throw new ApiError(400, "Pending orders must be accepted or cancelled first");
   }
 
   const updatedOrder = await prisma.order.update({
@@ -729,7 +815,25 @@ export const updateOrderStatus = asynchandler(async (req, res) => {
     data: { status },
   });
 
-  await client.del(`seller:stats:v2:${seller.id}`);
+  if (order.Buyer?.userId && (status === "ACCEPTED" || status === "CANCELLED")) {
+    const isAccepted = status === "ACCEPTED";
+    await notificationQueue.add(
+      "notification",
+      {
+        type: isAccepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED",
+        userId: order.Buyer.userId,
+        orderId: order.id,
+        message: isAccepted
+          ? `${seller.shopName} accepted your order for ${order.name} (Qty: ${order.quantity})`
+          : `${seller.shopName} declined your order for ${order.name}`,
+      },
+      {
+        jobId: `order-status-${order.id}-${status}`,
+      }
+    ).catch((e) => console.error("Failed to queue buyer status notification:", e));
+  }
+
+  await client.del(`seller:stats:v2:${seller.id}`, `orders:${seller.id}:first`);
 
   return res
     .status(200)

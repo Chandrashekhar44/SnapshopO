@@ -100,6 +100,7 @@ model Product {
   name        String
   price       Float
   category    String
+  description String?
   createdAt   DateTime @default(now())
   sellerId    Int
   images      String[]
@@ -150,7 +151,8 @@ model User {
   username String @unique
   email    String @unique
 
-  address   String
+  address      String
+  phone        String?
   profileImage String?
 
   latitude  Float?

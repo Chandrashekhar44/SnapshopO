@@ -28,6 +28,10 @@ const notificationWorker = new Worker(
       productName,
       category,
       orderId,
+      quantity,
+      totalPrice,
+      buyerName,
+      buyerPhone,
     } = job.data;
 
     /*
@@ -195,6 +199,15 @@ const notificationWorker = new Worker(
           userId
         );
 
+        const qty = Number(quantity) || 1;
+        const formattedTotal =
+          totalPrice !== undefined && totalPrice !== null && !Number.isNaN(Number(totalPrice))
+            ? `₹${Number(totalPrice).toLocaleString("en-IN")}`
+            : "Price pending";
+        const customerLabel = buyerPhone
+          ? `${buyerName || "Customer"} (${buyerPhone})`
+          : buyerName || "Customer";
+
         const notification =
           await prisma.notification.upsert({
             where: {
@@ -210,12 +223,11 @@ const notificationWorker = new Worker(
             create: {
               userId,
               type: "ORDER",
-              title: productName,
-              description:
-                `New order received: ${productName}`,
+              title: `New Order #ORD-${orderId} • ${productName}`,
+              description: `Ordered by ${customerLabel} • Qty: ${qty} • Total: ${formattedTotal}`,
               entityId: String(orderId),
               entityType: "ORDER",
-              actionUrl: `/orders/${orderId}`,
+              actionUrl: "/dashboard",
             },
           });
 

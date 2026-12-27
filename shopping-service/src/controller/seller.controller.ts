@@ -11,7 +11,7 @@ import { addProductIndex } from "../search-service/indexer";
 
 export const createProduct = asynchandler(async(req,res)=>{
      
-    const {productName,price,category,images} =req.body;
+    const {productName,price,category,images,description} =req.body;
     const userId = req.user.id;
     console.log(userId)
     console.log(productName,price,category);
@@ -40,16 +40,38 @@ export const createProduct = asynchandler(async(req,res)=>{
         throw new ApiError(400,"No seller found")
     }
 
-    const product = await prisma.product.create({
-        data:{
-            name : productName,
-            price : parseFloat(price),
-            category : category,
-            sellerId:sellerWala.id,
-            images
-        }
+    const trimmedDescription =
+      typeof description === "string" && description.trim()
+        ? description.trim()
+        : null;
 
-    })
+    let product;
+    try {
+      product = await prisma.product.create({
+        data: {
+          name: productName,
+          price: parseFloat(price),
+          category: category,
+          sellerId: sellerWala.id,
+          images,
+          ...(trimmedDescription ? { description: trimmedDescription } : {}),
+        },
+      });
+    } catch (err: any) {
+      if (err?.code === "P2022") {
+        product = await prisma.product.create({
+          data: {
+            name: productName,
+            price: parseFloat(price),
+            category: category,
+            sellerId: sellerWala.id,
+            images,
+          },
+        });
+      } else {
+        throw err;
+      }
+    }
 
     if(!product){
         throw new ApiError(400,"Product not created try again")
