@@ -133,81 +133,173 @@ export const directChatHandler = (
     }
   );
 
-  socket.on(
-    "send_private_message",
-    async (
-      data,
-      ack?: (res: { ok: boolean; message?: any; clientTempId?: string; error?: string }) => void
-    ) => {
-      console.log("SOCKET RECEIVED FULL", data);
+  
+socket.on("send_private_message", async (data, ack?) => {
+  const convId = Number(data?.conversationId);
+  const userId = Number(socket.user?.id);
+  const text =
+    typeof data?.text === "string" ? data.text.trim() : "";
 
-      const convId = Number(data?.conversationId);
-      const userId = Number(socket.user?.id);
-      const text = typeof data?.text === "string" ? data.text.trim() : "";
-      const clientTempId =
-        typeof data?.clientTempId === "string" ? data.clientTempId : undefined;
+  const rawClientTempId = data?.clientTempId;
 
-      if (!text || !Number.isInteger(convId) || convId <= 0) {
-        ack?.({ ok: false, clientTempId, error: "Invalid message payload" });
-        return;
-      }
+  if (
+    rawClientTempId !== undefined &&
+    (
+      typeof rawClientTempId !== "string" ||
+      rawClientTempId.trim().length === 0 ||
+      rawClientTempId.length > 128
+    )
+  ) {
+    ack?.({ ok: false, error: "Invalid clientTempId" });
+    return;
+  }
+
+  const clientTempId =
+    typeof rawClientTempId === "string"
+      ? rawClientTempId
+      : undefined;
+
+  if (
+    !text ||
+    !Number.isInteger(convId) ||
+    convId <= 0 ||
+    !Number.isInteger(userId) ||
+    userId <= 0
+  ) {
+    ack?.({
+      ok: false,
+      clientTempId,
+      error: "Invalid message payload",
+    });
+    return;
+  }
+
+  try {
+    const members = await prisma.conversationMember.findMany({
+      where: { conversationId: convId },
+      select: { userId: true },
+    });
+
+    const allowed = members.some(
+      (member) => member.userId === userId
+    );
+
+    if (!allowed) {
+      socket.emit("socket_error", {
+        message: "Unauthorized conversation access",
+      });
+
+      ack?.({
+        ok: false,
+        clientTempId,
+        error: "Unauthorized conversation access",
+      });
+      return;
+    }
+
+    socket.join(`conversation:${convId}`);
+
+    let message;
+
+    if (clientTempId) {
+      const uniqueWhere = {
+        conversationId: convId,
+        senderId: userId,
+        clientTempId,
+      };
 
       try {
-        const members = await prisma.conversationMember.findMany({
-          where: { conversationId: convId },
-          select: { userId: true },
-        });
-
-        const allowed = members.some((m) => m.userId === userId);
-        if (!allowed) {
-          socket.emit("socket_error", {
-            message: "Unauthorized conversation access",
+        message = await prisma.$transaction(async (tx) => {
+          const existing = await tx.message.findFirst({
+            where: uniqueWhere,
           });
-          ack?.({ ok: false, clientTempId, error: "Unauthorized conversation access" });
-          return;
-        }
 
-        // Ensure sender is always in the conversation room (handles brand-new conversations)
-        socket.join(`conversation:${convId}`);
+          if (existing) {
+            return existing;
+          }
 
-        const [message] = await Promise.all([
-          prisma.message.create({
+          const created = await tx.message.create({
             data: {
               conversationId: convId,
               senderId: userId,
               text,
+              clientTempId,
             },
-          }),
-          prisma.conversation.update({
+          });
+
+          await tx.conversation.update({
             where: { id: convId },
             data: { lastMessage: text },
-          }),
-        ]);
+          });
 
-        const payload = {
-          id: message.id,
-          conversationId: message.conversationId,
-          senderId: message.senderId,
-          text: message.text,
-          createdAt: message.createdAt,
-          seen: message.seen,
-          clientTempId,
-        };
+          return created;
+        });
+      } catch (error: any) {
+        if (error?.code !== "P2002") {
+          throw error;
+        }
 
-        // Emit to the conversation room AND every member's personal room
-        // Socket.IO deduplicates sockets that belong to multiple target rooms
-        const targetRooms = [
-          `conversation:${convId}`,
-          ...members.map((m) => `user:${m.userId}`),
-        ];
+        message = await prisma.message.findFirst({
+          where: uniqueWhere,
+        });
 
-        io.to(targetRooms).emit("receive_private_message", payload);
-
-        ack?.({ ok: true, message: payload, clientTempId });
-      } catch (error) {
-        console.error("Error saving message:", error);
-        ack?.({ ok: false, clientTempId, error: "Failed to save message" });
+        if (!message) {
+          throw error;
+        }
       }
+    } else {
+      message = await prisma.$transaction(async (tx) => {
+        const created = await tx.message.create({
+          data: {
+            conversationId: convId,
+            senderId: userId,
+            text,
+          },
+        });
+
+        await tx.conversation.update({
+          where: { id: convId },
+          data: { lastMessage: text },
+        });
+
+        return created;
+      });
     }
-  );
+
+    const payload = {
+      id: message.id,
+      conversationId: message.conversationId,
+      senderId: message.senderId,
+      text: message.text,
+      createdAt: message.createdAt,
+      seen: message.seen,
+      clientTempId,
+    };
+
+    const targetRooms = [
+      `conversation:${convId}`,
+      ...members.map((member) => `user:${member.userId}`),
+    ];
+
+    io.to(targetRooms).emit(
+      "receive_private_message",
+      payload
+    );
+
+    ack?.({
+      ok: true,
+      message: payload,
+      clientTempId,
+    });
+  } catch (error) {
+    console.error("Error saving message:", error);
+
+    ack?.({
+      ok: false,
+      clientTempId,
+      error: "Failed to save message",
+    });
+  }
+});
+
 };
