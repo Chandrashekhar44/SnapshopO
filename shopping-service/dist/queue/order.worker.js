@@ -11,7 +11,7 @@ console.log("🔥 ORDER WORKER FILE LOADED");
 console.log("ORDER WORKER PID", process.pid);
 const worker = new bullmq_1.Worker("orderQueue", async (job) => {
     console.log("🔥 ORDER WORKER RECEIVED JOB:", job.id, job.data);
-    const { orderId, name, buyerId, sellerId, } = job.data;
+    const { orderId, name, quantity, unitPrice, totalPrice, buyerId, buyerName, buyerPhone, sellerId, } = job.data;
     if (!orderId || !buyerId || !name || !sellerId) {
         throw new Error("Invalid job data");
     }
@@ -41,6 +41,11 @@ const worker = new bullmq_1.Worker("orderQueue", async (job) => {
         sellerUserId: seller.userId,
         orderId,
         productName: name,
+        quantity: quantity ?? 1,
+        unitPrice: unitPrice ?? null,
+        totalPrice: totalPrice ?? null,
+        buyerName: buyerName ?? "A customer",
+        buyerPhone: buyerPhone ?? null,
     }, {
         jobId: `order-${orderId}`,
     });

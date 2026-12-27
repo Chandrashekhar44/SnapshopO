@@ -10,7 +10,7 @@ const notificationWorker = new Worker("notificationQueue", async (job) => {
         name: job.name,
         data: job.data,
     });
-    const { requestId, type, sellerUserId, sellerUserIds, userId: buyerUserId, message, buyerId, productName, category, orderId, } = job.data;
+    const { requestId, type, sellerUserId, sellerUserIds, userId: buyerUserId, message, buyerId, productName, category, orderId, quantity, totalPrice, buyerName, buyerPhone, } = job.data;
     /*
     ========================================
     BUYER ORDER STATUS NOTIFICATION
@@ -122,6 +122,13 @@ const notificationWorker = new Worker("notificationQueue", async (job) => {
         const notifications = [];
         for (const userId of sellersToNotify) {
             console.log("📌 Creating ORDER notification for seller:", userId);
+            const qty = Number(quantity) || 1;
+            const formattedTotal = totalPrice !== undefined && totalPrice !== null && !Number.isNaN(Number(totalPrice))
+                ? `₹${Number(totalPrice).toLocaleString("en-IN")}`
+                : "Price pending";
+            const customerLabel = buyerPhone
+                ? `${buyerName || "Customer"} (${buyerPhone})`
+                : buyerName || "Customer";
             const notification = await prisma.notification.upsert({
                 where: {
                     entityId_entityType_userId: {
@@ -134,11 +141,11 @@ const notificationWorker = new Worker("notificationQueue", async (job) => {
                 create: {
                     userId,
                     type: "ORDER",
-                    title: productName,
-                    description: `New order received: ${productName}`,
+                    title: `New Order #ORD-${orderId} • ${productName}`,
+                    description: `Ordered by ${customerLabel} • Qty: ${qty} • Total: ${formattedTotal}`,
                     entityId: String(orderId),
                     entityType: "ORDER",
-                    actionUrl: `/orders/${orderId}`,
+                    actionUrl: "/dashboard",
                 },
             });
             console.log("✅ DB NOTIFICATION CREATED", {

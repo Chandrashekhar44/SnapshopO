@@ -10,7 +10,7 @@ const ApiResponse_1 = __importDefault(require("../utils/ApiResponse"));
 const asyncHandler_1 = __importDefault(require("../utils/asyncHandler"));
 const indexer_1 = require("../search-service/indexer");
 exports.createProduct = (0, asyncHandler_1.default)(async (req, res) => {
-    const { productName, price, category, images } = req.body;
+    const { productName, price, category, images, description } = req.body;
     const userId = req.user.id;
     console.log(userId);
     console.log(productName, price, category);
@@ -36,15 +36,38 @@ exports.createProduct = (0, asyncHandler_1.default)(async (req, res) => {
     if (!sellerWala) {
         throw new ApiError_1.default(400, "No seller found");
     }
-    const product = await __1.prisma.product.create({
-        data: {
-            name: productName,
-            price: parseFloat(price),
-            category: category,
-            sellerId: sellerWala.id,
-            images
+    const trimmedDescription = typeof description === "string" && description.trim()
+        ? description.trim()
+        : null;
+    let product;
+    try {
+        product = await __1.prisma.product.create({
+            data: {
+                name: productName,
+                price: parseFloat(price),
+                category: category,
+                sellerId: sellerWala.id,
+                images,
+                ...(trimmedDescription ? { description: trimmedDescription } : {}),
+            },
+        });
+    }
+    catch (err) {
+        if (err?.code === "P2022") {
+            product = await __1.prisma.product.create({
+                data: {
+                    name: productName,
+                    price: parseFloat(price),
+                    category: category,
+                    sellerId: sellerWala.id,
+                    images,
+                },
+            });
         }
-    });
+        else {
+            throw err;
+        }
+    }
     if (!product) {
         throw new ApiError_1.default(400, "Product not created try again");
     }

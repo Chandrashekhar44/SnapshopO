@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getShopById = exports.getShopByUserId = exports.getShopCategories = exports.getNearbyShops = void 0;
+exports.updateMyShop = exports.getMyShop = exports.getShopById = exports.getShopByUserId = exports.getShopCategories = exports.getNearbyShops = void 0;
 const client_1 = require("@prisma/client");
 const __1 = require("..");
 const ApiError_1 = __importDefault(require("../utils/ApiError"));
@@ -406,4 +406,193 @@ exports.getShopById = (0, asyncHandler_1.default)(async (req, res) => {
         },
         products,
     }, "Shop details fetched successfully"));
+});
+exports.getMyShop = (0, asyncHandler_1.default)(async (req, res) => {
+    const userId = req.user?.id;
+    if (!userId) {
+        throw new ApiError_1.default(401, "Unauthorized");
+    }
+    const seller = await __1.prisma.seller.findUnique({
+        where: { userId },
+        select: {
+            id: true,
+            userId: true,
+            shopName: true,
+            shopAddress: true,
+            shopCategory: true,
+            latitude: true,
+            longitude: true,
+            createdAt: true,
+        },
+    });
+    if (!seller) {
+        throw new ApiError_1.default(404, "Seller shop not found");
+    }
+    const [contactsMap, productCount, activeOrderCount] = await Promise.all([
+        loadOptionalContacts([seller.id]),
+        __1.prisma.product.count({ where: { sellerId: seller.id } }),
+        __1.prisma.order.count({
+            where: {
+                sellerId: seller.id,
+                status: { in: ["PENDING", "ACCEPTED", "PACKED", "SHIPPED"] },
+            },
+        }),
+    ]);
+    const contact = contactsMap.get(seller.id) ?? EMPTY_CONTACT;
+    return res.status(200).json(new ApiResponse_1.default(200, {
+        ...seller,
+        ...contact,
+        productCount,
+        activeOrderCount,
+    }, "Your shop details fetched successfully"));
+});
+exports.updateMyShop = (0, asyncHandler_1.default)(async (req, res) => {
+    const userId = req.user?.id;
+    if (!userId) {
+        throw new ApiError_1.default(401, "Unauthorized");
+    }
+    const seller = await __1.prisma.seller.findUnique({
+        where: { userId },
+        select: { id: true },
+    });
+    if (!seller) {
+        throw new ApiError_1.default(404, "Seller shop not found");
+    }
+    const { shopName, shopAddress, shopCategory, bio, phone, whatsapp, instagram, openingHours, bannerImage, } = req.body ?? {};
+    const coreData = {};
+    if (typeof shopName === "string") {
+        const trimmed = shopName.trim();
+        if (!trimmed)
+            throw new ApiError_1.default(400, "Shop name cannot be empty");
+        coreData.shopName = trimmed;
+    }
+    if (typeof shopAddress === "string") {
+        const trimmed = shopAddress.trim();
+        if (!trimmed)
+            throw new ApiError_1.default(400, "Shop address cannot be empty");
+        coreData.shopAddress = trimmed;
+    }
+    if (typeof shopCategory === "string") {
+        const trimmed = shopCategory.trim();
+        if (!trimmed)
+            throw new ApiError_1.default(400, "Shop category cannot be empty");
+        coreData.shopCategory = trimmed;
+    }
+    const normalizeOptional = (val) => {
+        if (val === undefined)
+            return undefined;
+        if (val === null)
+            return null;
+        if (typeof val !== "string")
+            return undefined;
+        const trimmed = val.trim();
+        return trimmed === "" ? null : trimmed;
+    };
+    const optionalData = {};
+    const bioVal = normalizeOptional(bio);
+    const phoneVal = normalizeOptional(phone);
+    const whatsappVal = normalizeOptional(whatsapp);
+    const instagramVal = normalizeOptional(instagram);
+    const hoursVal = normalizeOptional(openingHours);
+    const bannerVal = normalizeOptional(bannerImage);
+    if (bioVal !== undefined)
+        optionalData.bio = bioVal;
+    if (phoneVal !== undefined)
+        optionalData.phone = phoneVal;
+    if (whatsappVal !== undefined)
+        optionalData.whatsapp = whatsappVal;
+    if (instagramVal !== undefined)
+        optionalData.instagram = instagramVal;
+    if (hoursVal !== undefined)
+        optionalData.openingHours = hoursVal;
+    if (bannerVal !== undefined)
+        optionalData.bannerImage = bannerVal;
+    if (Object.keys(coreData).length === 0 && Object.keys(optionalData).length === 0) {
+        throw new ApiError_1.default(400, "At least one field is required to update");
+    }
+    let optionalSkipped = false;
+    const userSyncData = {};
+    if (coreData.shopAddress !== undefined)
+        userSyncData.address = coreData.shopAddress;
+    if (coreData.shopCategory !== undefined)
+        userSyncData.category = coreData.shopCategory;
+    if (optionalData.phone !== undefined)
+        userSyncData.phone = optionalData.phone;
+    try {
+        await __1.prisma.$transaction(async (tx) => {
+            await tx.seller.update({
+                where: { id: seller.id },
+                data: {
+                    ...coreData,
+                    ...optionalData,
+                },
+            });
+            if (Object.keys(userSyncData).length > 0) {
+                await tx.user.update({
+                    where: { id: userId },
+                    data: userSyncData,
+                });
+            }
+        });
+    }
+    catch (err) {
+        // P2022 = optional columns not pushed to DB yet
+        if (err?.code === "P2022") {
+            optionalSkipped = Object.keys(optionalData).length > 0;
+            await __1.prisma.$transaction(async (tx) => {
+                if (Object.keys(coreData).length > 0) {
+                    await tx.seller.update({
+                        where: { id: seller.id },
+                        data: coreData,
+                    });
+                }
+                const safeUserSync = {};
+                if (userSyncData.address !== undefined)
+                    safeUserSync.address = userSyncData.address;
+                if (userSyncData.category !== undefined)
+                    safeUserSync.category = userSyncData.category;
+                if (Object.keys(safeUserSync).length > 0) {
+                    await tx.user.update({
+                        where: { id: userId },
+                        data: safeUserSync,
+                    });
+                }
+            });
+        }
+        else {
+            throw err;
+        }
+    }
+    const [updatedSeller, contactsMap, productCount, activeOrderCount] = await Promise.all([
+        __1.prisma.seller.findUnique({
+            where: { id: seller.id },
+            select: {
+                id: true,
+                userId: true,
+                shopName: true,
+                shopAddress: true,
+                shopCategory: true,
+                latitude: true,
+                longitude: true,
+                createdAt: true,
+            },
+        }),
+        loadOptionalContacts([seller.id]),
+        __1.prisma.product.count({ where: { sellerId: seller.id } }),
+        __1.prisma.order.count({
+            where: {
+                sellerId: seller.id,
+                status: { in: ["PENDING", "ACCEPTED", "PACKED", "SHIPPED"] },
+            },
+        }),
+    ]);
+    const contact = contactsMap.get(seller.id) ?? EMPTY_CONTACT;
+    return res.status(200).json(new ApiResponse_1.default(200, {
+        ...updatedSeller,
+        ...contact,
+        productCount,
+        activeOrderCount,
+    }, optionalSkipped
+        ? "Core shop details updated. Some optional fields require a database sync."
+        : "Shop details updated successfully"));
 });

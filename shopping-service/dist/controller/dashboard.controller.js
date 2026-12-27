@@ -23,61 +23,66 @@ const getSellerDashboardStats = async (req, res) => {
         //   console.log("Returning dashboard stats from Redis");
         //   return res.status(200).json(JSON.parse(cachedStats));
         // }
-        const activeOrders = await prisma_1.default.order.findMany({
-            where: {
-                sellerId: seller.id,
-                status: {
-                    in: ["PENDING", "ACCEPTED", "PACKED", "SHIPPED"]
-                }
-            },
-            select: {
-                id: true,
-                name: true,
-                price: true,
-                quantity: true,
-                status: true,
-                createdAt: true,
-                buyerId: true,
-                requestId: true,
-                Buyer: {
-                    select: {
-                        id: true,
-                        User: {
-                            select: {
-                                username: true
-                            }
-                        }
-                    }
-                }
-            },
-            orderBy: {
-                createdAt: "desc"
-            }
-        });
-        const activeListings = activeOrders.length;
-        const completedOrderData = await prisma_1.default.order.findMany({
-            where: {
-                sellerId: seller.id,
-                status: "COMPLETED"
-            },
-            select: {
-                price: true,
-                quantity: true
-            }
-        });
-        const totalRevenue = completedOrderData.reduce((sum, order) => sum + (order.price ?? 0) * order.quantity, 0);
-        const newOrders = await prisma_1.default.order.count({
-            where: {
-                sellerId: seller.id,
-                status: "ACCEPTED"
-            }
-        });
-        const completedOrders = await prisma_1.default.order.count({
-            where: {
-                sellerId: seller.id,
-                status: "COMPLETED"
-            }
-        });
+        const [activeOrders, activeListings, completedOrderData, newOrders, completedOrders] = await Promise.all([
+            prisma_1.default.order.findMany({
+                where: {
+                    sellerId: seller.id,
+                    status: {
+                        in: ["PENDING", "ACCEPTED", "PACKED", "SHIPPED"],
+                    },
+                },
+                select: {
+                    id: true,
+                    name: true,
+                    price: true,
+                    quantity: true,
+                    status: true,
+                    createdAt: true,
+                    buyerId: true,
+                    requestId: true,
+                    Buyer: {
+                        select: {
+                            id: true,
+                            User: {
+                                select: {
+                                    id: true,
+                                    username: true,
+                                },
+                            },
+                        },
+                    },
+                },
+                orderBy: {
+                    createdAt: "desc",
+                },
+            }),
+            prisma_1.default.product.count({
+                where: { sellerId: seller.id },
+            }),
+            prisma_1.default.order.findMany({
+                where: {
+                    sellerId: seller.id,
+                    status: "COMPLETED",
+                },
+                select: {
+                    price: true,
+                    quantity: true,
+                },
+            }),
+            prisma_1.default.order.count({
+                where: {
+                    sellerId: seller.id,
+                    status: { in: ["PENDING", "ACCEPTED"] },
+                },
+            }),
+            prisma_1.default.order.count({
+                where: {
+                    sellerId: seller.id,
+                    status: "COMPLETED",
+                },
+            }),
+        ]);
+        const totalRevenue = completedOrderData.reduce((sum, order) => sum + (order.price ?? 0), 0);
         const stats = {
             totalRevenue,
             activeListings,
@@ -161,7 +166,7 @@ const completedOrders = async (req, res) => {
         const completed = await prisma_1.default.order.findMany({
             where: {
                 sellerId: seller.id,
-                status: "COMPLETED",
+                status: { in: ["COMPLETED", "CANCELLED"] },
             },
             include: {
                 Buyer: {
