@@ -8,80 +8,51 @@ import { addProductIndex } from "../search-service/indexer";
 
 
 
+export const createProduct = asynchandler(async (req, res) => {
+  const { productName, price, category, images, description } = req.body;
+  const userId = req.user.id;
 
-export const createProduct = asynchandler(async(req,res)=>{
-     
-    const {productName,price,category,images,description} =req.body;
-    const userId = req.user.id;
-    console.log(userId)
-    console.log(productName,price,category);
-    if(!productName || !price || !category ){
-        throw new ApiError(400,"All fields are required");
-    }
-    if(!Array.isArray(images) || images.length === 0){
-        throw new ApiError(400,"Upload atleast one image");
-    }
-    
-    const user =await prisma.user.findUnique({
-        where:{
-            id : userId
-        }
-    })
-    if(!user){
-        throw new ApiError(404,"No user found, kindly login")
-    }
-    const sellerWala = await prisma.seller.findUnique({
-        where:{
-            userId: user.id
-        }
-    })
+  if (!productName || !price || !category) {
+    throw new ApiError(400, "All fields are required");
+  }
 
-    if(!sellerWala){
-        throw new ApiError(400,"No seller found")
-    }
+  const parsedPrice = Number(price);
+  if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+    throw new ApiError(400, "Price must be a positive number");
+  }
 
-    const trimmedDescription =
-      typeof description === "string" && description.trim()
-        ? description.trim()
-        : null;
+  if (!Array.isArray(images) || images.length === 0) {
+    throw new ApiError(400, "Upload at least one image");
+  }
 
-    let product;
-    try {
-      product = await prisma.product.create({
-        data: {
-          name: productName,
-          price: parseFloat(price),
-          category: category,
-          sellerId: sellerWala.id,
-          images,
-          ...(trimmedDescription ? { description: trimmedDescription } : {}),
-        },
-      });
-    } catch (err: any) {
-      if (err?.code === "P2022") {
-        product = await prisma.product.create({
-          data: {
-            name: productName,
-            price: parseFloat(price),
-            category: category,
-            sellerId: sellerWala.id,
-            images,
-          },
-        });
-      } else {
-        throw err;
-      }
-    }
+  const seller = await prisma.seller.findUnique({
+    where: { userId },
+  });
 
-    if(!product){
-        throw new ApiError(400,"Product not created try again")
-    }
+  if (!seller) {
+    throw new ApiError(400, "No seller found");
+  }
 
-    await addProductIndex(product);
+  const trimmedDescription =
+    typeof description === "string" ? description.trim() : "";
 
-    res.status(200).json(new ApiResponse(200,product,"Successfully added product to selling list"))
+  const product = await prisma.product.create({
+    data: {
+      name: productName,
+      description: trimmedDescription || null,
+      price: parsedPrice,
+      category,
+      sellerId: seller.id,
+      images,
+    },
+  });
 
-})
+  await addProductIndex(product);
+
+  res
+    .status(200)
+    .json(new ApiResponse(200, product, "Successfully added product to selling list"));
+});
 
 import { Request, Response } from "express";
 import { supabase } from "../configure/database.configure ";
