@@ -629,6 +629,8 @@ export const updateHandler = asynchandler(async (req, res) => {
     }
   }
 
+  const prevUsername = req.user?.username;
+
   const updatedUser = await prisma.$transaction(async (tx) => {
     const user = await tx.user.update({
       where: { id: userId },
@@ -647,16 +649,47 @@ export const updateHandler = asynchandler(async (req, res) => {
       },
     });
 
-    if (data.latitude !== undefined && data.longitude !== undefined) {
-      if (user.role === "BUYER") {
+    if (user.role === "BUYER") {
+      if (data.latitude !== undefined && data.longitude !== undefined) {
         await tx.buyer.updateMany({
           where: { userId },
           data: { latitude: data.latitude, longitude: data.longitude },
         });
-      } else if (user.role === "SELLER") {
+      }
+    } else if (user.role === "SELLER") {
+      const sellerData: {
+        latitude?: number;
+        longitude?: number;
+        shopAddress?: string;
+        shopCategory?: string;
+        shopName?: string;
+      } = {};
+
+      if (data.latitude !== undefined && data.longitude !== undefined) {
+        sellerData.latitude = data.latitude;
+        sellerData.longitude = data.longitude;
+      }
+      if (data.address !== undefined) {
+        sellerData.shopAddress = data.address;
+      }
+      if (data.category !== undefined) {
+        sellerData.shopCategory = data.category;
+      }
+      if (data.username !== undefined) {
+        const existingSeller = await tx.seller.findUnique({
+          where: { userId },
+          select: { shopName: true },
+        });
+        // Sync shopName if it was still using the previous username
+        if (existingSeller && prevUsername && existingSeller.shopName === prevUsername) {
+          sellerData.shopName = data.username;
+        }
+      }
+
+      if (Object.keys(sellerData).length > 0) {
         await tx.seller.updateMany({
           where: { userId },
-          data: { latitude: data.latitude, longitude: data.longitude },
+          data: sellerData,
         });
       }
     }

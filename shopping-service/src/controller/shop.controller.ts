@@ -643,24 +643,53 @@ export const updateMyShop = asynchandler(async (req, res) => {
 
   let optionalSkipped = false;
 
+  const userSyncData: {
+    address?: string;
+    category?: string;
+    phone?: string | null;
+  } = {};
+  if (coreData.shopAddress !== undefined) userSyncData.address = coreData.shopAddress;
+  if (coreData.shopCategory !== undefined) userSyncData.category = coreData.shopCategory;
+  if (optionalData.phone !== undefined) userSyncData.phone = optionalData.phone;
+
   try {
-    await prisma.seller.update({
-      where: { id: seller.id },
-      data: {
-        ...coreData,
-        ...optionalData,
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.seller.update({
+        where: { id: seller.id },
+        data: {
+          ...coreData,
+          ...optionalData,
+        },
+      });
+
+      if (Object.keys(userSyncData).length > 0) {
+        await (tx.user as any).update({
+          where: { id: userId },
+          data: userSyncData,
+        });
+      }
     });
   } catch (err: any) {
     // P2022 = optional columns not pushed to DB yet
     if (err?.code === "P2022") {
       optionalSkipped = Object.keys(optionalData).length > 0;
-      if (Object.keys(coreData).length > 0) {
-        await prisma.seller.update({
-          where: { id: seller.id },
-          data: coreData,
-        });
-      }
+      await prisma.$transaction(async (tx) => {
+        if (Object.keys(coreData).length > 0) {
+          await tx.seller.update({
+            where: { id: seller.id },
+            data: coreData,
+          });
+        }
+        const safeUserSync: { address?: string; category?: string } = {};
+        if (userSyncData.address !== undefined) safeUserSync.address = userSyncData.address;
+        if (userSyncData.category !== undefined) safeUserSync.category = userSyncData.category;
+        if (Object.keys(safeUserSync).length > 0) {
+          await tx.user.update({
+            where: { id: userId },
+            data: safeUserSync,
+          });
+        }
+      });
     } else {
       throw err;
     }
