@@ -379,15 +379,37 @@ export const loginUser = asynchandler(async (req, res) => {
 })
 
 
+
 export const logoutUser = asynchandler(async (req, res) => {
   if (!req.user?.id) {
     throw new ApiError(401, "Unauthorized");
   }
 
-  console.log(
-    req.user.username,
-    "logged out successfully"
-  );
+  const refreshToken = req.cookies?.refreshToken;
+
+  if (refreshToken) {
+    try {
+      const decoded = jwt.verify(
+        refreshToken,
+        process.env.REFRESH_TOKEN_SECRET!,
+        { ignoreExpiration: true }
+      ) as RefreshPayload;
+
+      if (
+        decoded.id === req.user.id &&
+        typeof decoded.sessionId === "string"
+      ) {
+        await deleteRefreshSession(
+          decoded.id,
+          decoded.sessionId
+        );
+      }
+    } catch (error) {
+      console.log("Refresh session could not be verified during logout");
+    }
+  }
+
+  console.log(req.user.username, "logged out successfully");
 
   return res
     .clearCookie("accessToken", accessCookieOptions)
@@ -401,6 +423,7 @@ export const logoutUser = asynchandler(async (req, res) => {
       )
     );
 });
+
 
 
 export const getCurrentUser = asynchandler(async(req,res)=>{
