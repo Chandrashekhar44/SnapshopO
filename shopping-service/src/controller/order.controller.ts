@@ -25,28 +25,56 @@ const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 
 
+
 export const search = asynchandler(async (req, res) => {
   const {
     query,
-    page = 1,
-    limit = 20,
+    page = "1",
+    limit = "20",
     category,
     minPrice,
     maxPrice,
     sort = "relevance",
   } = req.query;
 
-  if (!query || typeof query !== "string") {
+  if (typeof query !== "string" || !query.trim()) {
     throw new ApiError(400, "Search query is required");
   }
 
   const pageNumber = Number(page);
   const limitNumber = Number(limit);
-  const skip = (pageNumber - 1) * limitNumber;
 
-  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (
+    !Number.isInteger(pageNumber) ||
+    pageNumber < 1 ||
+    !Number.isInteger(limitNumber) ||
+    limitNumber < 1 ||
+    limitNumber > 50
+  ) {
+    throw new ApiError(400, "Invalid pagination parameters");
+  }
 
-  const whereCondition: any = {
+  const min = minPrice !== undefined ? Number(minPrice) : undefined;
+  const max = maxPrice !== undefined ? Number(maxPrice) : undefined;
+
+  if (
+    (min !== undefined && (!Number.isFinite(min) || min < 0)) ||
+    (max !== undefined && (!Number.isFinite(max) || max < 0)) ||
+    (min !== undefined && max !== undefined && min > max)
+  ) {
+    throw new ApiError(400, "Invalid price range");
+  }
+
+  const allowedSorts = ["relevance", "price-low", "price-high"];
+
+  if (!allowedSorts.includes(String(sort))) {
+    throw new ApiError(400, "Invalid sorting option");
+  }
+
+  const words = query.trim().toLowerCase().split(/\s+/);
+
+  // Base search: all products matching the search query.
+  const baseWhere: any = {
     OR: words.map((word) => ({
       OR: [
         { name: { contains: word, mode: "insensitive" } },
@@ -56,25 +84,44 @@ export const search = asynchandler(async (req, res) => {
     })),
   };
 
-  if (category) {
-    whereCondition.category = { equals: category, mode: "insensitive" };
+  // Apply selected filters.
+  const whereCondition: any = {
+    ...baseWhere,
+  };
+
+  if (typeof category === "string" && category !== "All") {
+    whereCondition.category = {
+      equals: category,
+      mode: "insensitive",
+    };
   }
 
-  if (minPrice || maxPrice) {
+  if (min !== undefined || max !== undefined) {
     whereCondition.price = {};
-    if (minPrice) whereCondition.price.gte = Number(minPrice);
-    if (maxPrice) whereCondition.price.lte = Number(maxPrice);
+
+    if (min !== undefined) {
+      whereCondition.price.gte = min;
+    }
+
+    if (max !== undefined) {
+      whereCondition.price.lte = max;
+    }
   }
 
   let orderBy: any = { createdAt: "desc" };
-  if (sort === "price-low") orderBy = { price: "asc" };
-  if (sort === "price-high") orderBy = { price: "desc" };
 
-  let products;
-  let total;
+  if (sort === "price-low") {
+    orderBy = [{ price: "asc" }, { createdAt: "desc" }];
+  }
 
-  try {
-    [products, total] = await Promise.all([
+  if (sort === "price-high") {
+    orderBy = [{ price: "desc" }, { createdAt: "desc" }];
+  }
+
+  const skip = (pageNumber - 1) * limitNumber;
+
+  const [products, total, categoryResults, priceAggregate] =
+    await Promise.all([
       prisma.product.findMany({
         where: whereCondition,
         skip,
@@ -100,24 +147,50 @@ export const search = asynchandler(async (req, res) => {
           },
         },
       }),
-      prisma.product.count({ where: whereCondition }),
+
+      prisma.product.count({
+        where: whereCondition,
+      }),
+
+      // Categories available across the complete search result,
+      // not just the current page.
+      prisma.product.findMany({
+        where: baseWhere,
+        distinct: ["category"],
+        select: {
+          category: true,
+        },
+        orderBy: {
+          category: "asc",
+        },
+      }),
+
+      // Maximum price across the complete search result.
+      prisma.product.aggregate({
+        where: baseWhere,
+        _max: {
+          price: true,
+        },
+      }),
     ]);
-  } catch (err: any) {
-    console.error("search error:", err.code, err.meta, err.message);
-    throw err;
-  }
+
+  const totalPages = Math.ceil(total / limitNumber);
 
   return res.status(200).json({
     success: true,
     data: products,
+    categories: categoryResults.map((item) => item.category),
+    maxAvailablePrice: priceAggregate._max.price ?? 0,
     pagination: {
       totalProducts: total,
       currentPage: pageNumber,
-      totalPages: Math.ceil(total / limitNumber),
-      hasNextPage: pageNumber < Math.ceil(total / limitNumber),
+      limit: limitNumber,
+      totalPages,
+      hasNextPage: pageNumber < totalPages,
     },
   });
 });
+
 
 export const searchProduct = asynchandler(async (req, res) => {
   const { query, category } = req.query;
