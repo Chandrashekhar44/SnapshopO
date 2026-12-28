@@ -27,29 +27,19 @@ const MAX_LIMIT = 50;
 
 
 export const search = asynchandler(async (req, res) => {
-  const {
-    query,
-    page = "1",
-    limit = "20",
-    category,
-    minPrice,
-    maxPrice,
-    sort = "relevance",
-  } = req.query;
+  const { query = "", page = "1", limit = "20", category, minPrice, maxPrice, sort = "relevance" } = req.query;
 
-  if (typeof query !== "string" || !query.trim()) {
-    throw new ApiError(400, "Search query is required");
+  // An empty query is allowed and means "all products".
+  if (typeof query !== "string") {
+    throw new ApiError(400, "Invalid search query");
   }
 
   const pageNumber = Number(page);
   const limitNumber = Number(limit);
 
   if (
-    !Number.isInteger(pageNumber) ||
-    pageNumber < 1 ||
-    !Number.isInteger(limitNumber) ||
-    limitNumber < 1 ||
-    limitNumber > 50
+    !Number.isInteger(pageNumber) || pageNumber < 1 ||
+    !Number.isInteger(limitNumber) || limitNumber < 1 || limitNumber > 50
   ) {
     throw new ApiError(400, "Invalid pagination parameters");
   }
@@ -65,114 +55,77 @@ export const search = asynchandler(async (req, res) => {
     throw new ApiError(400, "Invalid price range");
   }
 
-  const allowedSorts = ["relevance", "price-low", "price-high"];
-
-  if (!allowedSorts.includes(String(sort))) {
+  if (!["relevance", "price-low", "price-high"].includes(String(sort))) {
     throw new ApiError(400, "Invalid sorting option");
   }
 
-  const words = query.trim().toLowerCase().split(/\s+/);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
-  // Base search: all products matching the search query.
-  const baseWhere: any = {
-    OR: words.map((word) => ({
-      OR: [
-        { name: { contains: word, mode: "insensitive" } },
-        { category: { contains: word, mode: "insensitive" } },
-        { description: { contains: word, mode: "insensitive" } },
-      ],
-    })),
-  };
+  // Base search: all products matching the query, or everything if there is none.
+  const baseWhere: any = words.length
+    ? {
+        OR: words.flatMap((word) => [
+          { name: { contains: word, mode: "insensitive" } },
+          { category: { contains: word, mode: "insensitive" } },
+          { description: { contains: word, mode: "insensitive" } },
+        ]),
+      }
+    : {};
 
-  // Apply selected filters.
-  const whereCondition: any = {
-    ...baseWhere,
-  };
+  const whereCondition: any = { ...baseWhere };
 
   if (typeof category === "string" && category !== "All") {
-    whereCondition.category = {
-      equals: category,
-      mode: "insensitive",
-    };
+    whereCondition.category = { equals: category, mode: "insensitive" };
   }
 
   if (min !== undefined || max !== undefined) {
-    whereCondition.price = {};
-
-    if (min !== undefined) {
-      whereCondition.price.gte = min;
-    }
-
-    if (max !== undefined) {
-      whereCondition.price.lte = max;
-    }
+    whereCondition.price = {
+      ...(min !== undefined && { gte: min }),
+      ...(max !== undefined && { lte: max }),
+    };
   }
 
-  let orderBy: any = { createdAt: "desc" };
+  // The id tie-breaker keeps products from repeating or going missing between pages.
+  let orderBy: any = [{ createdAt: "desc" }, { id: "asc" }];
+  if (sort === "price-low") orderBy = [{ price: "asc" }, ...orderBy];
+  if (sort === "price-high") orderBy = [{ price: "desc" }, ...orderBy];
 
-  if (sort === "price-low") {
-    orderBy = [{ price: "asc" }, { createdAt: "desc" }];
-  }
-
-  if (sort === "price-high") {
-    orderBy = [{ price: "desc" }, { createdAt: "desc" }];
-  }
-
-  const skip = (pageNumber - 1) * limitNumber;
-
-  const [products, total, categoryResults, priceAggregate] =
-    await Promise.all([
-      prisma.product.findMany({
-        where: whereCondition,
-        skip,
-        take: limitNumber,
-        orderBy,
-        select: {
-          id: true,
-          name: true,
-          price: true,
-          category: true,
-          description: true,
-          images: true,
-          createdAt: true,
-          Seller: {
-            select: {
-              id: true,
-              shopName: true,
-              shopAddress: true,
-              shopCategory: true,
-              latitude: true,
-              longitude: true,
-            },
+  const [products, total, categoryResults, priceAggregate] = await Promise.all([
+    prisma.product.findMany({
+      where: whereCondition,
+      skip: (pageNumber - 1) * limitNumber,
+      take: limitNumber,
+      orderBy,
+      select: {
+        id: true,
+        name: true,
+        price: true,
+        category: true,
+        description: true,
+        images: true,
+        createdAt: true,
+        Seller: {
+          select: {
+            id: true,
+            shopName: true,
+            shopAddress: true,
+            shopCategory: true,
+            latitude: true,
+            longitude: true,
           },
         },
-      }),
-
-      prisma.product.count({
-        where: whereCondition,
-      }),
-
-      // Categories available across the complete search result,
-      // not just the current page.
-      prisma.product.findMany({
-        where: baseWhere,
-        distinct: ["category"],
-        select: {
-          category: true,
-        },
-        orderBy: {
-          category: "asc",
-        },
-      }),
-
-      // Maximum price across the complete search result.
-      prisma.product.aggregate({
-        where: baseWhere,
-        _max: {
-          price: true,
-        },
-      }),
-    ]);
+      },
+    }),
+    prisma.product.count({ where: whereCondition }),
+    // Every category in the search result, with its product count.
+    prisma.product.groupBy({
+      by: ["category"],
+      where: baseWhere,
+      _count: { _all: true },
+      orderBy: { category: "asc" },
+    }),
+    prisma.product.aggregate({ where: baseWhere, _max: { price: true } }),
+  ]);
 
   const totalPages = Math.ceil(total / limitNumber);
 
@@ -180,6 +133,9 @@ export const search = asynchandler(async (req, res) => {
     success: true,
     data: products,
     categories: categoryResults.map((item) => item.category),
+    categoryCounts: Object.fromEntries(
+      categoryResults.map((item) => [item.category, item._count._all])
+    ),
     maxAvailablePrice: priceAggregate._max.price ?? 0,
     pagination: {
       totalProducts: total,
