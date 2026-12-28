@@ -1,3 +1,4 @@
+
 import { Request, Response } from "express";
 import { prisma } from "../prisma/client";
 import ApiError from "../utils/ApiError";
@@ -6,11 +7,10 @@ import ApiResponse from "../utils/ApiResponse";
 
 export const searchUsers = asyncHandler(
   async (req: Request, res: Response) => {
-
     const search = String(req.query.search || "").trim();
 
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 10;
+    const requestedPage = Number(req.query.page) || 1;
+    const requestedLimit = Number(req.query.limit) || 10;
 
     if (!search) {
       throw new ApiError(
@@ -19,62 +19,60 @@ export const searchUsers = asyncHandler(
       );
     }
 
+    if (
+      !Number.isInteger(requestedPage) ||
+      requestedPage < 1 ||
+      !Number.isInteger(requestedLimit) ||
+      requestedLimit < 1
+    ) {
+      throw new ApiError(
+        400,
+        "Invalid pagination parameters"
+      );
+    }
+
+    const page = requestedPage;
+    const limit = Math.min(requestedLimit, 50);
     const skip = (page - 1) * limit;
 
-    const users = await prisma.user.findMany({
-      where: {
-        OR: [
-          {
-            username: {
-              contains: search,
-              mode: "insensitive",
-            },
+    const where = {
+      OR: [
+        {
+          username: {
+            contains: search,
+            mode: "insensitive" as const,
           },
-
-          {
-            email: {
-              contains: search,
-              mode: "insensitive",
-            },
+        },
+        {
+          email: {
+            contains: search,
+            mode: "insensitive" as const,
           },
-        ],
-      },
+        },
+      ],
+    };
 
-      select: {
-        id: true,
-        username: true,
-        email: true,
-        role: true,
-        createdAt: true,
-      },
+    const [users, totalUsers] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          username: true,
+          email: true,
+          role: true,
+          createdAt: true,
+        },
+        skip,
+        take: limit,
+        orderBy: {
+          createdAt: "desc",
+        },
+      }),
 
-      skip,
-      take: limit,
-
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
-
-    const totalUsers = await prisma.user.count({
-      where: {
-        OR: [
-          {
-            username: {
-              contains: search,
-              mode: "insensitive",
-            },
-          },
-
-          {
-            email: {
-              contains: search,
-              mode: "insensitive",
-            },
-          },
-        ],
-      },
-    });
+      prisma.user.count({
+        where,
+      }),
+    ]);
 
     return res.status(200).json(
       new ApiResponse(
@@ -85,9 +83,7 @@ export const searchUsers = asyncHandler(
             total: totalUsers,
             page,
             limit,
-            totalPages: Math.ceil(
-              totalUsers / limit
-            ),
+            totalPages: Math.ceil(totalUsers / limit),
           },
         },
         "Users fetched successfully"
