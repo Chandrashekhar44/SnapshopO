@@ -106,9 +106,11 @@ async function loadOptionalContacts(
   return map;
 }
 
+
 export const getNearbyShops = asynchandler(async (req, res) => {
   const queryLat = parseCoordinate(req.query.lat);
   const queryLng = parseCoordinate(req.query.lng);
+
   const savedLat = parseCoordinate(req.user?.latitude);
   const savedLng = parseCoordinate(req.user?.longitude);
 
@@ -126,7 +128,11 @@ export const getNearbyShops = asynchandler(async (req, res) => {
     locationSource = "profile";
   }
 
-  if (latitude === null || longitude === null || locationSource === null) {
+  if (
+    latitude === null ||
+    longitude === null ||
+    locationSource === null
+  ) {
     throw new ApiError(
       400,
       "Location is required to search nearby shops. Enable GPS or save your location in your profile."
@@ -134,57 +140,113 @@ export const getNearbyShops = asynchandler(async (req, res) => {
   }
 
   const rawRadius = Number(req.query.radius);
-  const radiusKm = Number.isFinite(rawRadius) && rawRadius > 0
-    ? Math.min(Math.max(rawRadius, MIN_RADIUS_KM), MAX_RADIUS_KM)
-    : DEFAULT_RADIUS_KM;
+
+  const radiusKm =
+    Number.isFinite(rawRadius) && rawRadius > 0
+      ? Math.min(
+          Math.max(rawRadius, MIN_RADIUS_KM),
+          MAX_RADIUS_KM
+        )
+      : DEFAULT_RADIUS_KM;
+
   const radiusMeters = radiusKm * 1000;
 
   const rawLimit = Number(req.query.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0
-    ? Math.min(Math.floor(rawLimit), MAX_LIMIT)
-    : DEFAULT_LIMIT;
+
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(Math.floor(rawLimit), MAX_LIMIT)
+      : DEFAULT_LIMIT;
 
   const searchQuery =
-    typeof req.query.query === "string" ? req.query.query.trim() : "";
+    typeof req.query.query === "string"
+      ? req.query.query.trim()
+      : "";
+
   const category =
-    typeof req.query.category === "string" ? req.query.category.trim() : "";
+    typeof req.query.category === "string"
+      ? req.query.category.trim()
+      : "";
+
   const sort =
-    typeof req.query.sort === "string" ? req.query.sort.trim() : "distance";
+    typeof req.query.sort === "string"
+      ? req.query.sort.trim()
+      : "distance";
 
   const filters: Prisma.Sql[] = [
-    Prisma.sql`s.latitude IS NOT NULL AND s.longitude IS NOT NULL`,
-    Prisma.sql`ST_DWithin(
-      ST_SetSRID(ST_MakePoint(s.longitude, s.latitude), 4326)::geography,
-      ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
-      ${radiusMeters}
-    )`,
+    Prisma.sql`
+      s.latitude IS NOT NULL
+      AND s.longitude IS NOT NULL
+    `,
+
+    Prisma.sql`
+      ST_DWithin(
+        ST_SetSRID(
+          ST_MakePoint(s.longitude, s.latitude),
+          4326
+        )::geography,
+        ST_SetSRID(
+          ST_MakePoint(${longitude}, ${latitude}),
+          4326
+        )::geography,
+        ${radiusMeters}
+      )
+    `,
   ];
 
-  if (category && category.toLowerCase() !== "all" && category.toLowerCase() !== "all categories") {
-    filters.push(Prisma.sql`LOWER(s."shopCategory") = LOWER(${category})`);
+
+  const normalizedCategory = category.toLowerCase();
+
+  if (
+    normalizedCategory &&
+    normalizedCategory !== "all" &&
+    normalizedCategory !== "all categories"
+  ) {
+    filters.push(
+      Prisma.sql`
+        (
+          LOWER(TRIM(s."shopCategory")) = LOWER(${category})
+          OR LOWER(TRIM(s."shopCategory")) = 'all'
+        )
+      `
+    );
   }
 
   if (searchQuery) {
     const pattern = `%${searchQuery}%`;
+
     filters.push(
-      Prisma.sql`(
-        s."shopName" ILIKE ${pattern}
-        OR s."shopCategory" ILIKE ${pattern}
-        OR s."shopAddress" ILIKE ${pattern}
-        OR EXISTS (
-          SELECT 1 FROM "Product" sp
-          WHERE sp."sellerId" = s.id AND sp.name ILIKE ${pattern}
+      Prisma.sql`
+        (
+          s."shopName" ILIKE ${pattern}
+          OR s."shopCategory" ILIKE ${pattern}
+          OR s."shopAddress" ILIKE ${pattern}
+          OR EXISTS (
+            SELECT 1
+            FROM "Product" sp
+            WHERE sp."sellerId" = s.id
+            AND sp.name ILIKE ${pattern}
+          )
         )
-      )`
+      `
     );
   }
 
   const orderBySql =
     sort === "products"
-      ? Prisma.sql`"productCount" DESC, distance_meters ASC`
+      ? Prisma.sql`
+          "productCount" DESC,
+          distance_meters ASC
+        `
       : sort === "newest"
-      ? Prisma.sql`s."createdAt" DESC, distance_meters ASC`
-      : Prisma.sql`distance_meters ASC`;
+      ? Prisma.sql`
+          s."createdAt" DESC,
+          distance_meters ASC
+        `
+      : Prisma.sql`
+          distance_meters ASC
+        `;
+
 
   const rows = await prisma.$queryRaw<NearbyShopRow[]>`
     SELECT
@@ -196,30 +258,53 @@ export const getNearbyShops = asynchandler(async (req, res) => {
       s.latitude,
       s.longitude,
       s."createdAt",
+
       u.username AS "ownerUsername",
       u.email AS "ownerEmail",
       u."profileImage" AS "ownerProfileImage",
+
       COALESCE(p_agg.product_count, 0)::int AS "productCount",
       COALESCE(o_agg.order_count, 0)::int AS "orderCount",
+
       ST_Distance(
-        ST_SetSRID(ST_MakePoint(s.longitude, s.latitude), 4326)::geography,
-        ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
+        ST_SetSRID(
+          ST_MakePoint(s.longitude, s.latitude),
+          4326
+        )::geography,
+        ST_SetSRID(
+          ST_MakePoint(${longitude}, ${latitude}),
+          4326
+        )::geography
       ) AS distance_meters
+
     FROM "Seller" s
-    JOIN "User" u ON u.id = s."userId"
+
+    JOIN "User" u
+      ON u.id = s."userId"
+
     LEFT JOIN (
-      SELECT "sellerId", COUNT(*)::int AS product_count
+      SELECT
+        "sellerId",
+        COUNT(*)::int AS product_count
       FROM "Product"
       GROUP BY "sellerId"
-    ) p_agg ON p_agg."sellerId" = s.id
+    ) p_agg
+      ON p_agg."sellerId" = s.id
+
     LEFT JOIN (
-      SELECT "sellerId", COUNT(*)::int AS order_count
+      SELECT
+        "sellerId",
+        COUNT(*)::int AS order_count
       FROM "Order"
       WHERE "sellerId" IS NOT NULL
       GROUP BY "sellerId"
-    ) o_agg ON o_agg."sellerId" = s.id
+    ) o_agg
+      ON o_agg."sellerId" = s.id
+
     WHERE ${Prisma.join(filters, " AND ")}
+
     ORDER BY ${orderBySql}
+
     LIMIT ${limit}
   `;
 
@@ -227,10 +312,17 @@ export const getNearbyShops = asynchandler(async (req, res) => {
 
   const [contactsMap, previewProducts] = await Promise.all([
     loadOptionalContacts(sellerIds),
+
     sellerIds.length > 0
       ? prisma.product.findMany({
-          where: { sellerId: { in: sellerIds } },
-          orderBy: { createdAt: "desc" },
+          where: {
+            sellerId: {
+              in: sellerIds,
+            },
+          },
+          orderBy: {
+            createdAt: "desc",
+          },
           select: {
             id: true,
             name: true,
@@ -244,11 +336,18 @@ export const getNearbyShops = asynchandler(async (req, res) => {
 
   const previewsBySeller = new Map<
     number,
-    Array<{ id: number; name: string; price: number; image: string | null }>
+    Array<{
+      id: number;
+      name: string;
+      price: number;
+      image: string | null;
+    }>
   >();
 
   for (const prod of previewProducts) {
-    const existing = previewsBySeller.get(prod.sellerId) ?? [];
+    const existing =
+      previewsBySeller.get(prod.sellerId) ?? [];
+
     if (existing.length < 3) {
       existing.push({
         id: prod.id,
@@ -256,12 +355,15 @@ export const getNearbyShops = asynchandler(async (req, res) => {
         price: prod.price,
         image: prod.images?.[0] ?? null,
       });
+
       previewsBySeller.set(prod.sellerId, existing);
     }
   }
 
   const shops = rows.map((row) => {
-    const contact = contactsMap.get(row.id) ?? EMPTY_CONTACT;
+    const contact =
+      contactsMap.get(row.id) ?? EMPTY_CONTACT;
+
     return {
       id: row.id,
       userId: row.userId,
@@ -271,17 +373,23 @@ export const getNearbyShops = asynchandler(async (req, res) => {
       latitude: row.latitude,
       longitude: row.longitude,
       createdAt: row.createdAt,
+
       distance_meters: Number(row.distance_meters),
+
       productCount: Number(row.productCount),
       orderCount: Number(row.orderCount),
+
       owner: {
         id: row.userId,
         username: row.ownerUsername,
         email: row.ownerEmail,
         profileImage: row.ownerProfileImage,
       },
+
       ...contact,
-      previewProducts: previewsBySeller.get(row.id) ?? [],
+
+      previewProducts:
+        previewsBySeller.get(row.id) ?? [],
     };
   });
 
@@ -290,6 +398,7 @@ export const getNearbyShops = asynchandler(async (req, res) => {
       200,
       {
         shops,
+
         meta: {
           latitude,
           longitude,
@@ -298,12 +407,14 @@ export const getNearbyShops = asynchandler(async (req, res) => {
           locationSource,
         },
       },
+
       shops.length > 0
         ? `Found ${shops.length} shop${shops.length === 1 ? "" : "s"} within ${radiusKm} km`
         : `No shops found within ${radiusKm} km`
     )
   );
 });
+
 
 export const getShopCategories = asynchandler(async (_req, res) => {
   const rows = await prisma.seller.findMany({
