@@ -315,14 +315,27 @@ export const loginUser = asynchandler(async (req, res) => {
         throw new ApiError(400, "All fields are required");
     }
 
+    const normalizedIdentifier = identifier.trim();
+
+
     const user = await prisma.user.findFirst({
         where: {
-        OR: [
-          { email: identifier },
-          { username: identifier },
-        ],
-      },
-    })
+            OR: [
+                {
+                    email: {
+                        equals: normalizedIdentifier,
+                        mode: "insensitive"
+                    }
+                },
+                {
+                    username: {
+                        equals: normalizedIdentifier,
+                        mode: "insensitive"
+                    }
+                }
+            ]
+        }
+    });
 
     if (!user) {
         throw new ApiError(400, "User not found");
