@@ -7,7 +7,7 @@ import cors from "cors";
 const allowedOrigins = (
     process.env.CORS_ORIGIN ||
     process.env.FRONTEND_URL ||
-    "https://snapshop-pearl-ten.vercel.app/"
+    "https://snapshop-pearl-ten.vercel.app"
 )
     .split(",")
     .map((o) => o.trim())
