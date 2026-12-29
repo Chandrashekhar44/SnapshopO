@@ -13,10 +13,18 @@ const app = express();
 
 app.use(helmet());
 
-const allowedOrigins = [
-  "http://localhost:3000",
-  "https://snapshop-pearl-ten.vercel.app",
-];
+const envOrigins = (process.env.CORS_ORIGIN || process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+const allowedOrigins = Array.from(
+  new Set([
+    "http://localhost:3000",
+    "https://snapshop-pearl-ten.vercel.app",
+    ...envOrigins,
+  ])
+);
 
 app.use(
   cors({

@@ -3,17 +3,18 @@ import authRoutes from "./routes/auth.routes";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 
-const allowedOrigins = (
-  process.env.CORS_ORIGIN ||
-  process.env.FRONTEND_URL ||
-  "https://snapshop-pearl-ten.vercel.app"
-)
+const envOrigins = (process.env.CORS_ORIGIN || process.env.FRONTEND_URL || "")
   .split(",")
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
-const corsOrigin =
-  allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins;
+const allowedOrigins = Array.from(
+  new Set([
+    "http://localhost:3000",
+    "https://snapshop-pearl-ten.vercel.app",
+    ...envOrigins,
+  ])
+);
 
 const app: Express = express();
 
@@ -21,7 +22,7 @@ app.use(cookieParser())
 
 app.use(
   cors({
-    origin: corsOrigin,
+    origin: allowedOrigins,
     credentials: true,
   })
 );

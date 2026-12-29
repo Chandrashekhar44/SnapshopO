@@ -24,6 +24,14 @@ export const createServiceProxy = (
         );
       },
 
+      proxyRes: (proxyRes) => {
+        // Gateway's cors() middleware is the single source of truth for CORS headers
+        delete proxyRes.headers["access-control-allow-origin"];
+        delete proxyRes.headers["access-control-allow-credentials"];
+        delete proxyRes.headers["access-control-allow-methods"];
+        delete proxyRes.headers["access-control-allow-headers"];
+      },
+
       error: (err, req, res: any) => {
         console.error(
           `[Gateway Error] ${target}:`,
