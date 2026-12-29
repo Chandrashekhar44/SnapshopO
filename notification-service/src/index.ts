@@ -12,7 +12,7 @@ import notificationRouter from "./router/router.js";
 const allowedOrigins = (
   process.env.CORS_ORIGIN ||
   process.env.FRONTEND_URL ||
-  "http://localhost:3000"
+  "https://snapshop-pearl-ten.vercel.app/"
 )
   .split(",")
   .map((o) => o.trim())
