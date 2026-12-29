@@ -4,21 +4,22 @@ import { negotiationHandler, directChatHandler } from "../services/message.servi
 
 
 
-const allowedOrigins = (
-  process.env.CORS_ORIGIN ||
-  process.env.FRONTEND_URL ||
-  "http://localhost:3000"
-)
+const envOrigins = (process.env.CORS_ORIGIN || process.env.FRONTEND_URL || "")
   .split(",")
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
-const corsOrigin =
-  allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins;
+const allowedOrigins = Array.from(
+  new Set([
+    "http://localhost:3000",
+    "https://snapshop-pearl-ten.vercel.app",
+    ...envOrigins,
+  ])
+);
 
 export const setupSocket = (server: any) => {
   const io = new Server(server, {
-    cors: { origin: corsOrigin, credentials: true },
+    cors: { origin: allowedOrigins, credentials: true },
   });
 
   io.use(socketAuth);

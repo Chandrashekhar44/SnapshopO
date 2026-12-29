@@ -15,6 +15,12 @@
         },
 
         on: {
+        proxyRes: (proxyRes) => {
+            delete proxyRes.headers["access-control-allow-origin"];
+            delete proxyRes.headers["access-control-allow-credentials"];
+            delete proxyRes.headers["access-control-allow-methods"];
+            delete proxyRes.headers["access-control-allow-headers"];
+        },
         error: (err) => {
             console.error(
             "[Socket Gateway Error]",
